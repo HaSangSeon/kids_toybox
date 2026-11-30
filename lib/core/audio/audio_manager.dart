@@ -844,47 +844,39 @@ class AudioManager {
 
   Future<void> playCottonSugarPour({bool speak = true}) async {
     if (!_soundEnabled) return;
-    await playEffect('audio/cotton_sugar_pour.wav', rate: 1.0);
-    if (speak) {
-      Future.delayed(const Duration(milliseconds: 120), () {
-        playVoice('audio/voice_cotton_sugar.wav');
-      });
-    }
+    await playEffect('audio/cotton_sugar_pour.wav');
+    if (speak) await playVoice('audio/voice_cotton_sugar.wav');
   }
 
   Future<void> playCottonSpinStroke({bool speak = false}) async {
     if (!_soundEnabled) return;
-    _cottonSpinCounter++;
-    final rate = 0.96 + (_cottonSpinCounter % 4) * 0.05;
+    // Small pitch changes keep repeated strokes soft and playful.
+    const rates = [1.0, 1.025, 1.0, 0.975];
+    final rate = rates[_cottonSpinCounter++ % rates.length];
     await playEffect('audio/cotton_spin_whir.wav', rate: rate);
-    if (speak) {
-      playVoice('audio/voice_cotton_spin.wav');
-    }
+    if (speak) await playVoice('audio/voice_cotton_spin.wav');
   }
+
+  Future<void> playCottonMagic() => playEffect('audio/cotton_magic.wav');
+
+  Future<void> playCottonDecorate() => playEffect('audio/cotton_decorate.wav');
 
   Future<void> playCottonFluffReady() async {
     if (!_soundEnabled) return;
-    await playSuccessSound('audio/trace_success.wav', rate: 1.1);
-    Future.delayed(const Duration(milliseconds: 160), () {
-      playVoice('audio/voice_cotton_ready.wav');
-    });
+    await _effectPlayer.stop();
+    await playSuccessSound('audio/cotton_ready.wav');
+    await playVoice('audio/voice_cotton_ready.wav');
   }
 
   Future<void> playCottonCustomerBite({
-    required String animalId,
     required bool isFinalBite,
   }) async {
     if (!_soundEnabled) return;
-    await playEffect('audio/cotton_munch_bite.wav', rate: 1.05);
-    final animalSfx = _getCreatureRealSoundPath(animalId);
-    Future.delayed(const Duration(milliseconds: 110), () {
-      _playAnimalSound(animalSfx, rate: 1.12);
-    });
+    // A soft bubble-like nibble, without layered animal cries or loud fanfares.
+    await playEffect('audio/cotton_soft_bite.wav');
     if (isFinalBite) {
-      Future.delayed(const Duration(milliseconds: 180), () {
-        playSuccessSound('audio/jigsaw_success.wav', rate: 1.05);
-        playVoice('audio/voice_cotton_serve.wav');
-      });
+      await playSuccessSound('audio/cotton_yummy.wav');
+      await playVoice('audio/voice_cotton_serve.wav');
     }
   }
 
@@ -995,6 +987,84 @@ class AudioManager {
     if (!_soundEnabled) return;
     await playEffect('audio/ice_clink.wav', rate: 1.05);
     await playVoice('audio/voice_ice_oops.wav');
+  }
+
+  // 🦴 쓱쓱! 공룡 화석 발굴 (Fossil Dig) 전용 입체 효과음 & 한국어 음성
+  int _fossilBrushCounter = 0;
+
+  Future<void> playFossilBrush() async {
+    if (!_soundEnabled) return;
+    const rates = [0.96, 1.04, 1.0, 1.08];
+    final rate = rates[_fossilBrushCounter++ % rates.length];
+    await playEffect('audio/fossil_brush.wav', rate: rate);
+  }
+
+  Future<void> playFossilHammer() async {
+    if (!_soundEnabled) return;
+    const rates = [0.94, 1.05, 1.0];
+    final rate = rates[_fossilBrushCounter++ % rates.length];
+    await playEffect('audio/fossil_hammer.wav', rate: rate);
+  }
+
+  Future<void> playFossilRadar({bool speak = true}) async {
+    if (!_soundEnabled) return;
+    await playSuccessSound('audio/fossil_radar.wav', rate: 1.0);
+    if (speak) {
+      Future.delayed(const Duration(milliseconds: 180), () {
+        playVoice('audio/voice_fossil_hint.wav');
+      });
+    }
+  }
+
+  Future<void> playFossilBoneExposed() async {
+    if (!_soundEnabled) return;
+    await playSuccessSound('audio/fossil_exposed.wav', rate: 1.05);
+  }
+
+  Future<void> playFossilBoneCollect({
+    required int partIndex,
+    required int collectedCount,
+  }) async {
+    if (!_soundEnabled) return;
+    final pitch = (0.96 + (collectedCount - 1) * 0.05).clamp(0.96, 1.25);
+    await playEffect('audio/fossil_found.wav', rate: pitch);
+    final notePath =
+        _scaleNotes[(collectedCount - 1).clamp(0, _scaleNotes.length - 1)];
+    Future.delayed(const Duration(milliseconds: 70), () {
+      playSuccessSound(notePath, rate: 1.0);
+    });
+    Future.delayed(const Duration(milliseconds: 140), () {
+      playVoice('audio/voice_fossil_part_${partIndex.clamp(0, 5)}.wav');
+    });
+  }
+
+  String _fossilDinoRoarPath(int species) {
+    // 육식/대형 공룡은 우렁찬 티라노/드래곤 포효, 초식/목긴 공룡은 브라키오 울음소리 매칭
+    return switch (species) {
+      0 || 5 || 9 || 10 => 'audio/jump_trex.wav',
+      2 || 6 || 8 => 'audio/jump_brachio.wav',
+      1 || 3 || 4 => 'audio/jump_dragon.wav',
+      _ => 'audio/jump_trex.wav',
+    };
+  }
+
+  Future<void> playFossilAwake(int species) async {
+    if (!_soundEnabled) return;
+    await playSuccessSound('audio/fossil_awake.wav', rate: 1.0);
+    Future.delayed(const Duration(milliseconds: 160), () {
+      _playAnimalSound(_fossilDinoRoarPath(species), rate: 1.04);
+    });
+    Future.delayed(const Duration(milliseconds: 300), () {
+      playVoice('audio/voice_fossil_dino_${species.clamp(0, 11)}.wav');
+    });
+  }
+
+  Future<void> playFossilDinoTap(int species) async {
+    if (!_soundEnabled) return;
+    await _playAnimalSound(_fossilDinoRoarPath(species), rate: 1.10);
+    Future.delayed(const Duration(milliseconds: 120), () {
+      playVoice('audio/voice_fossil_dino_${species.clamp(0, 11)}.wav');
+    });
   }
 
   // Dispose players

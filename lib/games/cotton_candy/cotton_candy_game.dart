@@ -197,6 +197,8 @@ class _CottonCandyGameState extends State<CottonCandyGame>
 
   double _fluffProgress = 0.14; // 0.14 ~ 1.0
   bool _isFluffReady = false;
+  bool _hasHeardSugarHint = false;
+  bool _hasHeardSpinHint = false;
   int _bitesTaken = 0; // 0 ~ 3
   bool _isFeedingAnimating = false;
   bool _isCustomerMouthOpen = false;
@@ -286,7 +288,10 @@ class _CottonCandyGameState extends State<CottonCandyGame>
 
   void _selectFlavor(_SugarFlavor flavor) {
     HapticFeedback.selectionClick();
-    AudioManager.instance.playCottonSugarPour(speak: !_isFluffReady);
+    AudioManager.instance.playCottonSugarPour(
+      speak: !_isFluffReady && !_hasHeardSugarHint,
+    );
+    _hasHeardSugarHint = true;
     final size = MediaQuery.maybeOf(context)?.size ?? const Size(380, 760);
     _spawnSparkles(
       Offset(size.width / 2, size.height * 0.50),
@@ -311,8 +316,7 @@ class _CottonCandyGameState extends State<CottonCandyGame>
 
   void _addRainbowSugar() {
     HapticFeedback.mediumImpact();
-    AudioManager.instance.playCottonSugarPour(speak: false);
-    AudioManager.instance.playRacingItemStar();
+    AudioManager.instance.playCottonMagic();
     final size = MediaQuery.maybeOf(context)?.size ?? const Size(380, 760);
     _spawnSparkles(
       Offset(size.width / 2, size.height * 0.48),
@@ -344,11 +348,12 @@ class _CottonCandyGameState extends State<CottonCandyGame>
     }
 
     final now = DateTime.now();
-    if (now.difference(_lastSpinSoundTime).inMilliseconds >= 240) {
+    if (now.difference(_lastSpinSoundTime).inMilliseconds >= 480) {
       _lastSpinSoundTime = now;
       HapticFeedback.selectionClick();
       final shouldSpeak =
-          !_isFluffReady && _fluffProgress > 0.46 && _fluffProgress < 0.56;
+          !_isFluffReady && !_hasHeardSpinHint && _fluffProgress > 0.46;
+      if (shouldSpeak) _hasHeardSpinHint = true;
       AudioManager.instance.playCottonSpinStroke(speak: shouldSpeak);
     }
 
@@ -421,7 +426,6 @@ class _CottonCandyGameState extends State<CottonCandyGame>
 
       final isFinal = _bitesTaken >= 3;
       AudioManager.instance.playCottonCustomerBite(
-        animalId: _currentCustomer.id,
         isFinalBite: isFinal,
       );
 
@@ -1329,7 +1333,7 @@ class _CottonCandyGameState extends State<CottonCandyGame>
                     child: GestureDetector(
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        AudioManager.instance.playChime();
+                        AudioManager.instance.playCottonDecorate();
                         setState(() => _selectedShape = sh);
                         _setShibaSpeech(
                           '짜잔! ${sh.desc} 솜사탕으로 변신했어 멍! ✨',
@@ -1385,7 +1389,7 @@ class _CottonCandyGameState extends State<CottonCandyGame>
                     child: GestureDetector(
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        AudioManager.instance.playDecalStamp();
+                        AudioManager.instance.playCottonDecorate();
                         setState(() {
                           if (active) {
                             _equippedToppings.remove(tp.emoji);
