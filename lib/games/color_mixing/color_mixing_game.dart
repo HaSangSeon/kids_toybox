@@ -1,3 +1,4 @@
+import '../../core/widgets/game_viewport.dart';
 import 'dart:math';
 import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
@@ -700,7 +701,7 @@ class _ColorMixingGameState extends State<ColorMixingGame>
                   child: child,
                 ),
                 child: SafeArea(
-                  child: Column(
+                  child: GameViewport(minHeight: 640, child: Column(
                     children: [
                       _buildHeader(),
                       const SizedBox(height: 6),
@@ -735,7 +736,7 @@ class _ColorMixingGameState extends State<ColorMixingGame>
                       _buildBottomActionButton(),
                       const SizedBox(height: 10),
                     ],
-                  ),
+                  )),
                 ),
               ),
             ),

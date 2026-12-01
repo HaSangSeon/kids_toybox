@@ -539,13 +539,13 @@ class _FeedAnimalsGameState extends State<FeedAnimalsGame>
         children: [
           const Text('🍽️', style: TextStyle(fontSize: 22)),
           const SizedBox(width: 8),
-          Text(
+          Flexible(child: Text(
             '알맞은 맘마를 드래그해서 줘요!',
             style: GoogleFonts.jua(
               fontSize: 18,
               color: KidsTheme.textDark,
             ),
-          ),
+          )),
         ],
       ),
     );

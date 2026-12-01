@@ -128,6 +128,51 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Helper reveals one bone but lets the child collect it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: RepaintBoundary(key: Key('capture'), child: FossilDigGame()),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 8));
+    expect(find.text('0 / 6'), findsOneWidget);
+    await tester.tap(find.text('도와줘!'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('내가 모래를 치웠어! 반짝이는 뼈를 톡!'), findsOneWidget);
+    expect(find.text('0 / 6'), findsOneWidget);
+    if (const bool.fromEnvironment('CAPTURE_FOSSILS')) {
+      await tester.runAsync(() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(const Key('capture')),
+        );
+        final image = await boundary.toImage(pixelRatio: 2);
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        Directory('build/fossil_previews').createSync(recursive: true);
+        File(
+          'build/fossil_previews/helper.png',
+        ).writeAsBytesSync(bytes!.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+    final rect = tester.getRect(find.byKey(const Key('fossil-sand')));
+    final target = rect.topLeft + Offset(rect.width * .24, rect.height * .25);
+    // A touch slightly away from the bone still collects it.
+    await tester.tapAt(target + const Offset(18, 5));
+    await tester.pump();
+    expect(find.text('1 / 6'), findsOneWidget);
+    await tester.tapAt(target);
+    await tester.pump();
+    expect(find.text('1 / 6'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final size in [const Size(320, 568), const Size(1024, 768)]) {
     testWidgets('Fits $size without overflow', (tester) async {
       tester.view.physicalSize = size;

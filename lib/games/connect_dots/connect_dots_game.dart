@@ -648,7 +648,7 @@ class _ConnectDotsGameState extends State<ConnectDotsGame> with TickerProviderSt
           ),
 
           // 중앙 타이틀 + 스테이지 캡슐
-          Container(
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -702,7 +702,7 @@ class _ConnectDotsGameState extends State<ConnectDotsGame> with TickerProviderSt
                 ],
               ],
             ),
-          ),
+          ))),
 
           // 우측 균형을 위한 여백
           const SizedBox(width: 44),

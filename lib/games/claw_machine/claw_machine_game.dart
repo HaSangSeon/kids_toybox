@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import 'package:rive/rive.dart' hide LinearGradient, RadialGradient;
 import '../../core/audio/audio_manager.dart';
 import '../../core/theme/kids_theme.dart';
+import '../../core/widgets/boutique_game_chrome.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Claw Machine Game — 두근두근 인형 뽑기 크레인! (6~7세 척척 도전 놀이)
@@ -165,16 +167,21 @@ class _ClawMachineGameState extends State<ClawMachineGame>
 
   final Random _rng = Random();
   final List<_PrizeDoll> _prizes = [];
+  final List<_PrizeDoll> _stageCaughtPrizes = [];
   final List<_ClawSparkle> _sparkles = [];
   final Set<String> _collectedIds = {};
+  static const String _albumHiveKey = 'claw_machine_album_v1';
 
   int _level = 1;
   int _totalStars = 0;
+  int _comboCount = 0;
   int _stageCatchCount = 0;
   int _stageTargetCount = 2;
   String _missionPrizeId = 'bear';
   bool _showingStageClear = false;
   bool _isMagnetActive = false; // ⚡ 무지개 자석 찬스
+  double _chuteFlapOpen = 0.0; // 배출구 플랩 개폐 애니메이션 (0~1)
+  double _joystickTilt = 0.0; // 3D 아케이드 조이스틱 기울기 (-1~1)
 
   // 방금 뽑은 인형 쇼케이스 팝업 배너
   _PrizeDoll? _justCaughtBannerPrize;
@@ -189,10 +196,11 @@ class _ClawMachineGameState extends State<ClawMachineGame>
   ClawState _clawState = ClawState.idle;
   _PrizeDoll? _grabbedPrize;
   double _moveDir = 0.0; // -1.0 (좌), 0.0 (정지), 1.0 (우)
+  double _pullDownPx = 0.0; // 화면 아래로 드래그해 집게 내리기 누적 거리
+  bool _isPullingDown = false;
   double _elapsed = 0.0;
 
-  String _shibaSpeech = '조준 레이저(🎯)를 인형에 맞추고 "집게 내리기!"를 눌러봐 멍! 🕹️';
-  bool _isShibaCelebrating = false;
+  String _shibaSpeech = '집게를 좌우로 맞추고 아래로 쓱 내리거나 버튼을 눌러봐 멍! 🕹️';
   Timer? _shibaTimer;
 
   @override
@@ -202,6 +210,7 @@ class _ClawMachineGameState extends State<ClawMachineGame>
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
     _confettiCtrl = ConfettiController(duration: const Duration(seconds: 2));
+    _loadCollectedAlbum();
 
     _setupStage(playIntro: true);
 
@@ -221,8 +230,30 @@ class _ClawMachineGameState extends State<ClawMachineGame>
     super.dispose();
   }
 
+  void _loadCollectedAlbum() {
+    try {
+      if (Hive.isBoxOpen('high_scores_box')) {
+        final saved = Hive.box('high_scores_box').get(_albumHiveKey);
+        if (saved is List) {
+          for (final id in saved) {
+            if (id is String) _collectedIds.add(id);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _saveCollectedAlbum() {
+    try {
+      if (Hive.isBoxOpen('high_scores_box')) {
+        Hive.box('high_scores_box').put(_albumHiveKey, _collectedIds.toList());
+      }
+    } catch (_) {}
+  }
+
   void _setupStage({bool playIntro = false}) {
     _prizes.clear();
+    _stageCaughtPrizes.clear();
     _stageCatchCount = 0;
     _stageTargetCount = (_level <= 2) ? 2 : 3;
     _showingStageClear = false;
@@ -232,6 +263,8 @@ class _ClawMachineGameState extends State<ClawMachineGame>
     _clawOpenAngle = 0.46;
     _clawSwingAngle = 0.0;
     _clawSwingVel = 0.0;
+    _chuteFlapOpen = 0.0;
+    _joystickTilt = 0.0;
     _grabbedPrize = null;
 
     final shuffled = List.of(_catalog)..shuffle(_rng);
@@ -335,12 +368,20 @@ class _ClawMachineGameState extends State<ClawMachineGame>
       _sparkles.removeWhere((s) => s.life <= 0);
     }
 
-    // 2. 집게 진자 흔들림(Pendulum) 물리 감쇠
+    // 2. 집게 진자 흔들림(Pendulum) + 배출구 플랩 + 조이스틱 복원 물리
     const springK = 22.0;
     const damping = 0.88;
     _clawSwingVel += (-springK * _clawSwingAngle) * dt;
     _clawSwingVel *= damping;
     _clawSwingAngle += _clawSwingVel * dt;
+
+    if (_chuteFlapOpen > 0.004) {
+      _chuteFlapOpen *= 0.90;
+    } else {
+      _chuteFlapOpen = 0.0;
+    }
+    final targetTilt = _moveDir != 0 ? _moveDir : 0.0;
+    _joystickTilt += (targetTilt - _joystickTilt) * min(1.0, 12.0 * dt);
 
     // 3. 인형들의 컨베이어 이동 & 에어점프 중력 물리
     for (final p in _prizes) {
@@ -378,6 +419,10 @@ class _ClawMachineGameState extends State<ClawMachineGame>
           if ((_clawX - prevX).abs() > 0.0001) {
             _clawSwingVel += -_moveDir * 1.4 * dt;
           }
+        }
+        // 아래로 살짝 당겼다가 놓았을 때 원위치(0.16)로 부드럽게 복귀
+        if (!_isPullingDown && (_clawY - 0.16).abs() > 0.001) {
+          _clawY += (0.16 - _clawY) * min(1.0, 14.0 * dt);
         }
         break;
 
@@ -429,10 +474,11 @@ class _ClawMachineGameState extends State<ClawMachineGame>
               celebrate: true,
             );
           } else {
+            _comboCount = 0;
             HapticFeedback.lightImpact();
             AudioManager.instance.playClawMiss();
             _setShibaSpeech(
-              '앗, 살짝 빗나갔어 멍! 초록색 🎯 LOCK ON 표시가 뜰 때 내려봐!',
+              '앗, 살짝 빗나갔어 멍! 초록색 🎯OK! 표시가 뜰 때 아래로 쓱 내려봐!',
               celebrate: false,
             );
           }
@@ -527,13 +573,29 @@ class _ClawMachineGameState extends State<ClawMachineGame>
     _spawnChuteSparkles(Offset(size.width * 0.18, size.height * 0.56), prize.color);
 
     _bannerTimer?.cancel();
+    String? capsuleBonusName;
     setState(() {
+      _comboCount++;
+      _chuteFlapOpen = 1.0;
+      _stageCaughtPrizes.add(prize);
       if (!isCapsule) {
         _collectedIds.add(prize.id);
+      } else {
+        // 황금 캡슐 깜짝 보상: 아직 도감에 없는 희귀 인형 1종 자동 해금!
+        final locked = _catalog
+            .where((c) => !_collectedIds.contains(c.id))
+            .toList();
+        if (locked.isNotEmpty) {
+          final reward = locked[_rng.nextInt(locked.length)];
+          _collectedIds.add(reward.id);
+          capsuleBonusName = '${reward.emoji} ${reward.name}';
+        }
       }
+      _saveCollectedAlbum();
       _justCaughtBannerPrize = prize;
       _stageCatchCount++;
-      _totalStars += (isMission || isCapsule) ? 3 : 1;
+      final comboBonus = _comboCount >= 2 ? 1 : 0;
+      _totalStars += ((isMission || isCapsule) ? 3 : 1) + comboBonus;
       _clawX = 0.56;
       _clawState = ClawState.idle;
     });
@@ -544,9 +606,10 @@ class _ClawMachineGameState extends State<ClawMachineGame>
       }
     });
 
+    final comboTag = _comboCount >= 2 ? ' 🔥$_comboCount연속!' : '';
     if (isMission) {
       _setShibaSpeech(
-        '🎯 미션 인형 ${prize.emoji} ${prize.name} 뽑기 대성공! 보너스 ⭐+3!',
+        '🎯 미션 인형 ${prize.emoji} ${prize.name} 뽑기 대성공!$comboTag ⭐+3!',
         celebrate: true,
       );
       if (_prizes.isNotEmpty) {
@@ -558,12 +621,14 @@ class _ClawMachineGameState extends State<ClawMachineGame>
       }
     } else if (isCapsule) {
       _setShibaSpeech(
-        '🎁 우와! 황금 캡슐에서 보너스 별 ⭐+3개가 쏟아졌어 멍!',
+        capsuleBonusName != null
+            ? '🎁 황금 캡슐 오픈! 도감에 $capsuleBonusName 선물 도착!$comboTag ⭐+3'
+            : '🎁 우와! 황금 캡슐에서 보너스 별이 쏟아졌어 멍!$comboTag ⭐+3',
         celebrate: true,
       );
     } else {
       _setShibaSpeech(
-        '🎉 ${prize.emoji} ${prize.name} 획득! 아래 인형 도감에 쏙 들어갔어 멍!',
+        '🎉 ${prize.emoji} ${prize.name} 획득!$comboTag 도감에 쏙 들어갔어 멍!',
         celebrate: true,
       );
     }
@@ -608,13 +673,7 @@ class _ClawMachineGameState extends State<ClawMachineGame>
     _shibaTimer?.cancel();
     setState(() {
       _shibaSpeech = text;
-      if (celebrate) _isShibaCelebrating = true;
     });
-    if (celebrate) {
-      _shibaTimer = Timer(const Duration(milliseconds: 2500), () {
-        if (mounted) setState(() => _isShibaCelebrating = false);
-      });
-    }
   }
 
   @override
@@ -709,182 +768,53 @@ class _ClawMachineGameState extends State<ClawMachineGame>
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: () {
-              AudioManager.instance.playClick();
-              Navigator.of(context).pop();
-            },
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.96),
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFCE93D8), width: 2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x18000000),
-                    offset: Offset(0, 4),
-                    blurRadius: 10,
-                  ),
-                ],
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: Color(0xFF8E24AA),
-                  size: 18,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.96),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFFCE93D8), width: 2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x144A148C),
-                    offset: Offset(0, 3),
-                    blurRadius: 8,
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text('🛸', style: TextStyle(fontSize: 17)),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      '두근두근 인형 뽑기',
-                      style: GoogleFonts.jua(
-                        fontSize: 17,
-                        color: const Color(0xFF4A148C),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF8E1),
-                      borderRadius: BorderRadius.circular(10),
-                      border:
-                          Border.all(color: const Color(0xFFFFB74D), width: 1.2),
-                    ),
-                    child: Text(
-                      '⭐ $_totalStars',
-                      style: GoogleFonts.jua(
-                        fontSize: 12,
-                        color: const Color(0xFFE65100),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFAB47BC), Color(0xFF7B1FA2)],
-              ),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white, width: 2),
-            ),
-            child: Text(
-              '$_level단계 ($_stageCatchCount/$_stageTargetCount)',
-              style: GoogleFonts.jua(
-                fontSize: 13,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return BoutiqueTopBar(
+      title: '인형 뽑기',
+      emoji: '🛸',
+      accentColor: const Color(0xFF8E24AA),
+      titleColor: const Color(0xFF4A148C),
+      onBack: () => Navigator.of(context).pop(),
+      trailing: [
+        BoutiqueStatPill(
+          emoji: '⭐',
+          label: '$_totalStars',
+          bgColor: const Color(0xFFFFFBF0),
+          textColor: const Color(0xFFB76E00),
+          borderColor: const Color(0xFFFFD54F),
+        ),
+        BoutiqueStatPill(
+          label: '$_level단계 ($_stageCatchCount/$_stageTargetCount)',
+          bgColor: const Color(0xFFF6EEFA),
+          textColor: const Color(0xFF7B1FA2),
+          borderColor: const Color(0xFFCE93D8),
+        ),
+      ],
     );
   }
 
   Widget _buildMascotAndMissionBar(
-      ({String id, String name, String emoji, Color color, Color light})
-          missionItem) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+    ({String id, String name, String emoji, Color color, Color light})
+        missionItem,
+  ) {
+    return BoutiqueSubStrip(
+      accentColor: const Color(0xFFCE93D8),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: () {
-              AudioManager.instance.playClawDollVoice(missionItem.id);
-            },
-            child: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF3E0),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-              child: ClipOval(
-                child: RiveAnimation.asset(
-                  'assets/rive/dog.riv',
-                  artboard: 'Shiba',
-                  animations: [
-                    _isShibaCelebrating ? 'WinEndState' : 'Anim_shiba'
-                  ],
-                  fit: BoxFit.cover,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.95),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFCE93D8), width: 1.5),
-              ),
-              child: Text(
-                _shibaSpeech,
-                style: GoogleFonts.jua(
-                  fontSize: 12.5,
-                  color: const Color(0xFF4A148C),
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
           GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
               AudioManager.instance.playClawDollVoice(missionItem.id);
             },
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFFCA28), Color(0xFFFF8F00)],
+                color: const Color(0xFFFFF6DD),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: const Color(0xFFFFCC80),
+                  width: 1.2,
                 ),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white, width: 2),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -892,11 +822,26 @@ class _ClawMachineGameState extends State<ClawMachineGame>
                   Text(missionItem.emoji, style: const TextStyle(fontSize: 16)),
                   const SizedBox(width: 4),
                   Text(
-                    '미션🔊',
-                    style: GoogleFonts.jua(fontSize: 12, color: Colors.white),
+                    '미션',
+                    style: GoogleFonts.jua(
+                      fontSize: 12,
+                      color: const Color(0xFF9C5A00),
+                    ),
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _shibaSpeech,
+              style: GoogleFonts.jua(
+                fontSize: 12,
+                color: const Color(0xFF4A148C),
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
@@ -911,13 +856,66 @@ class _ClawMachineGameState extends State<ClawMachineGame>
         final maxH = min(constraints.maxHeight, 435.0);
 
         return GestureDetector(
-          onHorizontalDragUpdate: (details) {
-            if (_clawState != ClawState.idle) return;
+          behavior: HitTestBehavior.opaque,
+          onPanStart: (_) {
+            if (_clawState != ClawState.idle || _showingStageClear) return;
+            _pullDownPx = 0.0;
+            _isPullingDown = false;
+          },
+          onPanUpdate: (details) {
+            if (_clawState != ClawState.idle || _showingStageClear) return;
+            final dx = details.delta.dx;
+            final dy = details.delta.dy;
+
+            // 아래로 당기는 중엔 좌우 감도를 줄여 조준이 흐트러지지 않게 보호
+            final horizFactor = _pullDownPx > 18 ? 0.30 : 1.0;
+            final deltaNorm = (dx * horizFactor) / maxW;
+
+            if (dy > 0 && dy > dx.abs() * 0.7) {
+              _pullDownPx += dy;
+              _isPullingDown = _pullDownPx > 8;
+            } else if (dy < 0) {
+              _pullDownPx = (_pullDownPx + dy).clamp(0.0, 80.0);
+              _isPullingDown = _pullDownPx > 8;
+            } else if (dx.abs() > dy.abs() * 1.4) {
+              _pullDownPx = (_pullDownPx - dx.abs() * 0.5).clamp(0.0, 80.0);
+              _isPullingDown = _pullDownPx > 8;
+            }
+
             setState(() {
-              final deltaNorm = details.delta.dx / maxW;
               _clawX = (_clawX + deltaNorm).clamp(0.24, 0.89);
               _clawSwingVel =
                   (_clawSwingVel - deltaNorm * 14.0).clamp(-1.8, 1.8);
+              _joystickTilt = (dx / 14.0).clamp(-1.0, 1.0);
+              _clawY = 0.16 + (_pullDownPx / maxH * 0.45).clamp(0.0, 0.09);
+            });
+
+            // 아래로 충분히 당기면 즉시 집게 하강 시작!
+            if (_pullDownPx >= 46.0) {
+              _pullDownPx = 0.0;
+              _isPullingDown = false;
+              _triggerClawDrop();
+            }
+          },
+          onPanEnd: (details) {
+            if (_clawState != ClawState.idle || _showingStageClear) return;
+            // 짧고 빠른 아래 스와이프(플릭)도 자연스럽게 하강으로 인식
+            if (details.velocity.pixelsPerSecond.dy > 420 &&
+                _pullDownPx > 14.0) {
+              _pullDownPx = 0.0;
+              _isPullingDown = false;
+              _triggerClawDrop();
+              return;
+            }
+            setState(() {
+              _pullDownPx = 0.0;
+              _isPullingDown = false;
+            });
+          },
+          onPanCancel: () {
+            setState(() {
+              _pullDownPx = 0.0;
+              _isPullingDown = false;
             });
           },
           child: Container(
@@ -963,9 +961,44 @@ class _ClawMachineGameState extends State<ClawMachineGame>
                       grabbedPrize: _grabbedPrize,
                       missionPrizeId: _missionPrizeId,
                       isMagnetActive: _isMagnetActive,
+                      chuteFlapOpen: _chuteFlapOpen,
                       elapsed: _elapsed,
                     ),
                   ),
+
+                  // 아래로 드래그해 집게를 내리는 중일 때 직관적 피드백 배지
+                  if (_isPullingDown && _clawState == ClawState.idle)
+                    Positioned(
+                      top: 12,
+                      left: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF4081)
+                                  .withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.8,
+                              ),
+                            ),
+                            child: Text(
+                              '⬇️ 조금만 더 내리면 출발!',
+                              style: GoogleFonts.jua(
+                                fontSize: 12.5,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // 방금 뽑은 인형 토스트: 집게(상단)를 전혀 가리지 않도록 좌하단 경품 출구(Chute) 위에 컴팩트하게 팝업!
                   if (_justCaughtBannerPrize != null)
@@ -1035,29 +1068,22 @@ class _ClawMachineGameState extends State<ClawMachineGame>
   Widget _buildControlDeck() {
     final isIdle = _clawState == ClawState.idle;
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 14),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFFFF0F6), Color(0xFFFCE4EC)],
-        ),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: const Color(0xFFFF80AB), width: 3),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0xFFD81B60),
-            offset: Offset(0, 4),
-            blurRadius: 0,
-          ),
-        ],
-      ),
+    return BoutiqueBottomDock(
+      accentColor: const Color(0xFFCE93D8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // ◀ 왼쪽 이동 버튼
+          // 🕹️ 3D 아케이드 볼탑 조이스틱
+          SizedBox(
+            width: 30,
+            height: 40,
+            child: CustomPaint(
+              painter: _ArcadeJoystickPainter(tilt: _joystickTilt),
+            ),
+          ),
+          const SizedBox(width: 4),
+
+          // ◀ 왼쪽
           GestureDetector(
             onTapDown: (_) {
               if (!isIdle) return;
@@ -1072,14 +1098,13 @@ class _ClawMachineGameState extends State<ClawMachineGame>
             onTapUp: (_) => setState(() => _moveDir = 0.0),
             onTapCancel: () => setState(() => _moveDir = 0.0),
             child: _buildArcadeCircleButton(
-              icon: Icons.arrow_back_rounded,
-              colors: const [Color(0xFF29B6F6), Color(0xFF0277BD)],
+              icon: Icons.chevron_left_rounded,
               enabled: isIdle,
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 5),
 
-          // ▶ 오른쪽 이동 버튼
+          // ▶ 오른쪽
           GestureDetector(
             onTapDown: (_) {
               if (!isIdle) return;
@@ -1094,110 +1119,89 @@ class _ClawMachineGameState extends State<ClawMachineGame>
             onTapUp: (_) => setState(() => _moveDir = 0.0),
             onTapCancel: () => setState(() => _moveDir = 0.0),
             child: _buildArcadeCircleButton(
-              icon: Icons.arrow_forward_rounded,
-              colors: const [Color(0xFF29B6F6), Color(0xFF0277BD)],
+              icon: Icons.chevron_right_rounded,
               enabled: isIdle,
-            ),
-          ),
-          const SizedBox(width: 10),
-
-          // 🎯 중앙 집게 내리기 빅 돔 버튼
-          Expanded(
-            child: GestureDetector(
-              onTap: _triggerClawDrop,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: isIdle
-                        ? const [Color(0xFFFF4081), Color(0xFFC51162)]
-                        : const [Color(0xFFBDBDBD), Color(0xFF9E9E9E)],
-                  ),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: Colors.white, width: 2.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color:
-                          isIdle ? const Color(0x66C51162) : Colors.black12,
-                      offset: const Offset(0, 4),
-                      blurRadius: 8,
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text('🎯', style: TextStyle(fontSize: 16)),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        isIdle ? '집게 내리기!' : '작동 중...',
-                        style: GoogleFonts.jua(
-                          fontSize: 15.5,
-                          color: Colors.white,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
           ),
           const SizedBox(width: 8),
 
-          // 🌪️ 에어점프 인형 통통 섞기 버튼
+          // 🎯 메인 뽑기 버튼
+          Expanded(
+            child: BoutiqueActionButton(
+              emoji: '🎯',
+              label: isIdle ? '뽑기!' : '작동 중',
+              startColor: const Color(0xFFFF7EB0),
+              endColor: const Color(0xFFE91E63),
+              enabled: isIdle,
+              expand: true,
+              padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+              fontSize: 15,
+              onTap: _triggerClawDrop,
+            ),
+          ),
+          const SizedBox(width: 7),
+
+          // 🌪️ 섞기 & ⚡ 자석 (담백한 파스텔 보조 버튼)
           GestureDetector(
             onTap: _triggerAirShuffle,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF66BB6A), Color(0xFF2E7D32)],
+                color: const Color(0xFFF1F9F2),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: const Color(0xFFA5D6A7),
+                  width: 1.3,
                 ),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Colors.white, width: 2),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('🌪️', style: TextStyle(fontSize: 15)),
+                  const Text('🌪️', style: TextStyle(fontSize: 14)),
                   Text(
                     '섞기',
-                    style: GoogleFonts.jua(fontSize: 10.5, color: Colors.white),
+                    style: GoogleFonts.jua(
+                      fontSize: 10,
+                      color: const Color(0xFF2E7D32),
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(width: 6),
-
-          // ⚡ 무지개 자석 파워 버튼
+          const SizedBox(width: 5),
           GestureDetector(
             onTap: _toggleMagnetPower,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: _isMagnetActive
-                      ? const [Color(0xFFFFCA28), Color(0xFFFF6F00)]
-                      : const [Color(0xFF9575CD), Color(0xFF5E35B1)],
+                color: _isMagnetActive
+                    ? const Color(0xFFFFF3C4)
+                    : const Color(0xFFF6F1FC),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: _isMagnetActive
+                      ? const Color(0xFFFFB74D)
+                      : const Color(0xFFD1C4E9),
+                  width: 1.4,
                 ),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Colors.white, width: 2),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     _isMagnetActive ? '🧲' : '⚡',
-                    style: const TextStyle(fontSize: 15),
+                    style: const TextStyle(fontSize: 14),
                   ),
                   Text(
-                    _isMagnetActive ? '자석ON' : '자석',
-                    style: GoogleFonts.jua(fontSize: 10.5, color: Colors.white),
+                    _isMagnetActive ? 'ON' : '자석',
+                    style: GoogleFonts.jua(
+                      fontSize: 10,
+                      color: _isMagnetActive
+                          ? const Color(0xFFE65100)
+                          : const Color(0xFF5E35B1),
+                    ),
                   ),
                 ],
               ),
@@ -1210,86 +1214,82 @@ class _ClawMachineGameState extends State<ClawMachineGame>
 
   Widget _buildArcadeCircleButton({
     required IconData icon,
-    required List<Color> colors,
     required bool enabled,
   }) {
     return Container(
-      width: 48,
-      height: 48,
+      width: 42,
+      height: 42,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: enabled
-              ? colors
-              : const [Color(0xFFE0E0E0), Color(0xFFBDBDBD)],
+        color: enabled ? const Color(0xFFEFF8FF) : const Color(0xFFF3F3F3),
+        border: Border.all(
+          color: enabled
+              ? const Color(0xFF90CAF9)
+              : const Color(0xFFE0E0E0),
+          width: 1.5,
         ),
-        border: Border.all(color: Colors.white, width: 2.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x330288D1),
-            offset: Offset(0, 3),
-            blurRadius: 6,
-          ),
-        ],
       ),
-      child: Icon(icon, color: Colors.white, size: 24),
+      child: Icon(
+        icon,
+        color: enabled ? const Color(0xFF0288D1) : const Color(0xFFBDBDBD),
+        size: 26,
+      ),
     );
   }
 
   Widget _buildCollectedShelf() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 14),
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFFFD54F), width: 2.5),
-      ),
+    return BoutiqueSubStrip(
+      accentColor: const Color(0xFFFFCA28),
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 11),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
         child: Row(
           children: [
             Text(
-              '🏆 도감 (${_collectedIds.length}/${_catalog.length}) 🔊: ',
+              '🏆 ${_collectedIds.length}/${_catalog.length}',
               style: GoogleFonts.jua(
                 fontSize: 12,
-                color: const Color(0xFF5D4037),
+                color: BoutiquePalette.cocoa,
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 8),
             ..._catalog.map((item) {
               final owned = _collectedIds.contains(item.id);
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 2.5),
                 child: GestureDetector(
                   onTap: () {
                     HapticFeedback.selectionClick();
                     AudioManager.instance.playClawDollVoice(item.id);
-                    _setShibaSpeech(
-                      owned
-                          ? '🎉 내가 뽑은 ${item.emoji} ${item.name}이야 멍! 멋지지?'
-                          : '🎯 아직 안 뽑은 ${item.emoji} ${item.name}이야! 뽑아보자 멍!',
-                      celebrate: owned,
-                    );
+                    if (owned) {
+                      _showDollShowcaseDialog(item);
+                    } else {
+                      _setShibaSpeech(
+                        '🎯 아직 안 뽑은 ${item.emoji} ${item.name}이야! 뽑아보자 멍!',
+                        celebrate: false,
+                      );
+                    }
                   },
                   child: Container(
-                    width: 34,
-                    height: 34,
+                    width: 32,
+                    height: 32,
                     decoration: BoxDecoration(
-                      color: owned ? item.light : Colors.grey.shade200,
+                      color: owned ? item.light : const Color(0xFFF5F3F0),
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: owned ? item.color : Colors.grey.shade300,
-                        width: owned ? 2.0 : 1.2,
+                        color: owned
+                            ? item.color.withValues(alpha: 0.7)
+                            : const Color(0xFFE8E4DF),
+                        width: 1.4,
                       ),
                     ),
                     alignment: Alignment.center,
                     child: Opacity(
-                      opacity: owned ? 1.0 : 0.30,
+                      opacity: owned ? 1.0 : 0.28,
                       child: Text(
                         item.emoji,
-                        style: const TextStyle(fontSize: 18),
+                        style: const TextStyle(fontSize: 17),
                       ),
                     ),
                   ),
@@ -1302,6 +1302,112 @@ class _ClawMachineGameState extends State<ClawMachineGame>
     );
   }
 
+  void _showDollShowcaseDialog(
+    ({String id, String name, String emoji, Color color, Color light}) item,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: SingleChildScrollView(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 320),
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.white, item.light],
+              ),
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(color: item.color, width: 3.5),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '🏆 내 인형 진열장',
+                  style: GoogleFonts.jua(
+                    fontSize: 13.5,
+                    color: const Color(0xFF7B1FA2),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                GestureDetector(
+                  onTap: () {
+                    HapticFeedback.mediumImpact();
+                    AudioManager.instance.playClawDollVoice(item.id);
+                  },
+                  child: Container(
+                    width: 112,
+                    height: 112,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: item.color, width: 3),
+                      boxShadow: [
+                        BoxShadow(
+                          color: item.color.withValues(alpha: 0.35),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      item.emoji,
+                      style: const TextStyle(fontSize: 60),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  item.name,
+                  style: GoogleFonts.jua(
+                    fontSize: 23,
+                    color: KidsTheme.textDark,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '인형을 톡 누르면 목소리가 나와요! 🔊',
+                  style: GoogleFonts.jua(
+                    fontSize: 12.5,
+                    color: KidsTheme.textLight,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                GestureDetector(
+                  onTap: () {
+                    AudioManager.instance.playClick();
+                    Navigator.of(ctx).pop();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [item.color, const Color(0xFF7B1FA2)],
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: Text(
+                      '닫기 ✓',
+                      style: GoogleFonts.jua(fontSize: 16, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildStageClearOverlay() {
     return Container(
       color: Colors.black.withValues(alpha: 0.55),
@@ -1309,8 +1415,8 @@ class _ClawMachineGameState extends State<ClawMachineGame>
         child: SingleChildScrollView(
           child: Container(
             margin: const EdgeInsets.all(24),
-            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
-            constraints: const BoxConstraints(maxWidth: 350),
+            padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 20),
+            constraints: const BoxConstraints(maxWidth: 360),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(32),
@@ -1321,18 +1427,18 @@ class _ClawMachineGameState extends State<ClawMachineGame>
               children: [
                 const SizedBox(
                   width: 140,
-                  height: 55,
+                  height: 52,
                   child: RiveAnimation.asset(
                     'assets/rive/rating.riv',
                     animations: ['5_stars'],
                     fit: BoxFit.contain,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
                   '$_level단계 인형 뽑기 성공!',
                   style: GoogleFonts.jua(
-                    fontSize: 25,
+                    fontSize: 24,
                     color: KidsTheme.textDark,
                   ),
                 ),
@@ -1340,32 +1446,120 @@ class _ClawMachineGameState extends State<ClawMachineGame>
                 Text(
                   '인형을 척척 잘 뽑았어요! 총 ⭐ $_totalStars개',
                   style: GoogleFonts.jua(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     color: KidsTheme.textLight,
                   ),
                 ),
-                const SizedBox(height: 18),
-                GestureDetector(
-                  onTap: () {
-                    AudioManager.instance.playClick();
-                    setState(() => _level++);
-                    _setupStage();
-                  },
-                  child: Container(
+                if (_stageCaughtPrizes.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 30, vertical: 13),
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                        colors: [Color(0xFFAB47BC), Color(0xFF7B1FA2)],
+                        colors: [Color(0xFFFFF8E1), Color(0xFFFCE4EC)],
                       ),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: Colors.white, width: 2),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: const Color(0xFFFFCA28),
+                        width: 1.8,
+                      ),
                     ),
-                    child: Text(
-                      '다음 단계 도전! 🛸',
-                      style: GoogleFonts.jua(fontSize: 18, color: Colors.white),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _stageCaughtPrizes.map((p) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: p.color, width: 1.6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(p.emoji, style: const TextStyle(fontSize: 20)),
+                              const SizedBox(width: 4),
+                              Text(
+                                p.name,
+                                style: GoogleFonts.jua(
+                                  fontSize: 12,
+                                  color: KidsTheme.textDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
                     ),
                   ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: () {
+                        AudioManager.instance.playClick();
+                        Navigator.of(context).pop();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF3E5F5),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: const Color(0xFFCE93D8),
+                            width: 2,
+                          ),
+                        ),
+                        child: Text(
+                          '로비로',
+                          style: GoogleFonts.jua(
+                            fontSize: 15,
+                            color: const Color(0xFF6A1B9A),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          AudioManager.instance.playClick();
+                          setState(() => _level++);
+                          _setupStage();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFAB47BC), Color(0xFF7B1FA2)],
+                            ),
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '다음 단계 도전! 🛸',
+                            style: GoogleFonts.jua(
+                              fontSize: 17,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1390,6 +1584,7 @@ class _ClawMachineCabinetPainter extends CustomPainter {
   final _PrizeDoll? grabbedPrize;
   final String missionPrizeId;
   final bool isMagnetActive;
+  final double chuteFlapOpen;
   final double elapsed;
 
   _ClawMachineCabinetPainter({
@@ -1401,6 +1596,7 @@ class _ClawMachineCabinetPainter extends CustomPainter {
     required this.grabbedPrize,
     required this.missionPrizeId,
     required this.isMagnetActive,
+    required this.chuteFlapOpen,
     required this.elapsed,
   });
 
@@ -1441,6 +1637,19 @@ class _ClawMachineCabinetPainter extends CustomPainter {
       ..strokeWidth = isLockedOn ? 3.0 : 2.0;
     for (double y = h * clawY + 30; y < h * 0.78; y += 9) {
       canvas.drawLine(Offset(laserX, y), Offset(laserX, y + 5), laserPaint);
+    }
+
+    // 정조준(LOCK ON) 시 인형 아래에 반짝이는 타깃 홀로그램 링 표시
+    if (isLockedOn) {
+      final targetY = h * targetedPrize.normY + 20;
+      final ringW = 50.0 + sin(elapsed * 8.0) * 4.0;
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(laserX, targetY), width: ringW, height: 15),
+        Paint()
+          ..color = const Color(0xFF00E676).withValues(alpha: 0.72)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6,
+      );
     }
 
     // 5. 3D 가샤폰 캡슐 & 인형 렌더링
@@ -1838,14 +2047,18 @@ class _ClawMachineCabinetPainter extends CustomPainter {
         ..strokeWidth = 3.2,
     );
 
-    // 출구 플랩 도어
+    // 출구 플랩 도어 (인형 낙하 시 찰칵 열리는 입체 연출!)
+    final flapH = h * 0.18 * (1.0 - chuteFlapOpen * 0.55);
     final flapRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.04, h * 0.74, w * 0.15, h * 0.18),
+      Rect.fromLTWH(w * 0.04, h * 0.74, w * 0.15, flapH),
       const Radius.circular(10),
     );
     canvas.drawRRect(
       flapRect,
-      Paint()..color = Colors.white.withValues(alpha: 0.14),
+      Paint()
+        ..color = chuteFlapOpen > 0.1
+            ? const Color(0xFFFFF59D).withValues(alpha: 0.36)
+            : Colors.white.withValues(alpha: 0.14),
     );
 
     final chuteTp = TextPainter(
@@ -1964,6 +2177,21 @@ class _ClawMachineCabinetPainter extends CustomPainter {
       ..color = const Color(0xFFFF4081)
       ..style = PaintingStyle.fill;
 
+    // 중앙 뒤쪽 3번째 보조 크롬 집게발 (3-프롱 입체 UFO 클로!)
+    canvas.drawLine(
+      const Offset(0, 4),
+      Offset(0, 27 + (0.56 - clawOpenAngle) * 14),
+      Paint()
+        ..color = const Color(0xFFB0BEC5)
+        ..strokeWidth = 4.2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(
+      Offset(0, 29 + (0.56 - clawOpenAngle) * 14),
+      3.8,
+      Paint()..color = const Color(0xFFFF80AB),
+    );
+
     // 왼쪽 관절 집게발
     canvas.save();
     canvas.rotate(clawOpenAngle);
@@ -2024,7 +2252,7 @@ class _ClawMachineCabinetPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    final marqueeRect = Rect.fromLTWH(0, 0, w, h * 0.085);
+    final marqueeRect = Rect.fromLTWH(0, 0, w, h * 0.088);
     canvas.drawRect(
       marqueeRect,
       Paint()
@@ -2032,23 +2260,69 @@ class _ClawMachineCabinetPainter extends CustomPainter {
           colors: [Color(0xFFAD1457), Color(0xFF6A1B9A), Color(0xFFAD1457)],
         ).createShader(marqueeRect),
     );
+    // 샴페인 골드 하단 프레임 라인 & 좌·우 캐비닛 LED 스트립
+    canvas.drawLine(
+      Offset(0, h * 0.088),
+      Offset(w, h * 0.088),
+      Paint()
+        ..color = const Color(0xFFFFD54F)
+        ..strokeWidth = 2.4,
+    );
+    for (final lx in [3.5, w - 3.5]) {
+      canvas.drawLine(
+        Offset(lx, h * 0.10),
+        Offset(lx, h * 0.76),
+        Paint()
+          ..color = const Color(0xFFFF80AB).withValues(alpha: 0.35)
+          ..strokeWidth = 3.0,
+      );
+    }
 
-    // 반짝이는 아케이드 전구 12개
+    // 반짝이는 아케이드 글로우 전구 12개
     const int bulbCount = 12;
     final phase = (elapsed * 4).floor();
     for (int i = 0; i < bulbCount; i++) {
-      final bx = w * (0.05 + i * (0.90 / (bulbCount - 1)));
-      final by = h * 0.042;
+      final bx = w * (0.04 + i * (0.92 / (bulbCount - 1)));
+      final by = h * 0.044;
       final isLit = (i + phase) % 2 == 0;
+      if (isLit) {
+        canvas.drawCircle(
+          Offset(bx, by),
+          6.5,
+          Paint()
+            ..color = const Color(0x55FFF59D)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+        );
+      }
       canvas.drawCircle(
         Offset(bx, by),
-        isLit ? 4.2 : 3.0,
+        isLit ? 3.8 : 2.6,
         Paint()
           ..color = isLit
               ? const Color(0xFFFFF59D)
-              : const Color(0xFFFF80AB).withValues(alpha: 0.55),
+              : const Color(0xFFFF80AB).withValues(alpha: 0.50),
       );
     }
+
+    // 중앙 프리미엄 네온 사인 텍스트
+    final signTp = TextPainter(
+      text: TextSpan(
+        text: '✨ UFO CATCHER ✨',
+        style: GoogleFonts.jua(
+          fontSize: 12.5,
+          color: const Color(0xFFFFF8E1),
+          letterSpacing: 1.0,
+          shadows: const [
+            Shadow(color: Color(0xFFFF4081), blurRadius: 8),
+          ],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    signTp.paint(
+      canvas,
+      Offset((w - signTp.width) / 2, (h * 0.088 - signTp.height) / 2),
+    );
   }
 
   @override
@@ -2276,4 +2550,76 @@ class _CarnivalArcadeRoomBackgroundPainter extends CustomPainter {
   bool shouldRepaint(
           covariant _CarnivalArcadeRoomBackgroundPainter oldDelegate) =>
       oldDelegate.elapsed != elapsed;
+}
+
+/// 🕹️ 좌/우 조작에 따라 실시간으로 기울어지는 3D 루비 볼탑 아케이드 조이스틱 페인터
+class _ArcadeJoystickPainter extends CustomPainter {
+  final double tilt; // -1.0 ~ 1.0
+
+  _ArcadeJoystickPainter({required this.tilt});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final baseCenter = Offset(w * 0.5, h * 0.84);
+
+    // 조이스틱 원형 받침대 (더스트 와셔)
+    canvas.drawOval(
+      Rect.fromCenter(center: baseCenter, width: w * 0.82, height: 11),
+      Paint()..color = const Color(0xFF4A148C),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: baseCenter.translate(0, -1.5),
+        width: w * 0.72,
+        height: 8,
+      ),
+      Paint()..color = const Color(0xFF7B1FA2),
+    );
+
+    // 크롬 스틱 막대
+    final topPos = Offset(w * 0.5 + tilt * 8.5, h * 0.30);
+    canvas.drawLine(
+      baseCenter.translate(0, -2),
+      topPos,
+      Paint()
+        ..color = const Color(0xFFCFD8DC)
+        ..strokeWidth = 4.6
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawLine(
+      baseCenter.translate(-1, -2),
+      topPos.translate(-1, 0),
+      Paint()
+        ..color = Colors.white
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // 3D 루비 레드 볼탑 손잡이
+    const ballR = 11.0;
+    canvas.drawCircle(
+      topPos,
+      ballR,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.35, -0.35),
+          colors: [Color(0xFFFF80AB), Color(0xFFFF1744), Color(0xFFB71C1C)],
+          stops: [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromCircle(center: topPos, radius: ballR)),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: topPos.translate(-3.5, -4.0),
+        width: 5.5,
+        height: 3.5,
+      ),
+      Paint()..color = Colors.white.withValues(alpha: 0.78),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ArcadeJoystickPainter oldDelegate) =>
+      oldDelegate.tilt != tilt;
 }

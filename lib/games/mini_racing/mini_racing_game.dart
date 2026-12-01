@@ -1540,8 +1540,10 @@ class _MiniRacingGameState extends State<MiniRacingGame> with SingleTickerProvid
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: const Color(0xFFFFE082), width: 1.5),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    child: Wrap(
+ alignment: WrapAlignment.spaceEvenly,
+ crossAxisAlignment: WrapCrossAlignment.center,
+ spacing: 6, runSpacing: 8,
                       children: [
                         // 득템
                         Row(

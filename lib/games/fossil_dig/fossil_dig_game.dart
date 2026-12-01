@@ -168,6 +168,8 @@ class _FossilDigGameState extends State<FossilDigGame>
   final Stopwatch _soundClock = Stopwatch()..start();
   int _lastSound = -1000;
   Timer? _introTimer;
+  Timer? _idleHintTimer;
+  bool _helperUsed = false;
 
   bool get _complete => _collected.length == 6;
 
@@ -175,6 +177,7 @@ class _FossilDigGameState extends State<FossilDigGame>
   void initState() {
     super.initState();
     _loadAlbum();
+    _scheduleGentleHint();
     _fxCtrl.repeat();
     if (AudioManager.instance.soundEnabled) {
       _introTimer = Timer(const Duration(milliseconds: 350), () {
@@ -188,10 +191,28 @@ class _FossilDigGameState extends State<FossilDigGame>
   @override
   void dispose() {
     _introTimer?.cancel();
+    _idleHintTimer?.cancel();
     _dance.dispose();
     _fxCtrl.dispose();
     _confettiCtrl.dispose();
     super.dispose();
+  }
+
+  void _scheduleGentleHint() {
+    _idleHintTimer?.cancel();
+    if (_complete) return;
+    _idleHintTimer = Timer(const Duration(seconds: 7), () {
+      if (!mounted || _complete || _isTouchingSand) return;
+      final remaining = [
+        for (var i = 0; i < 6; i++)
+          if (!_collected.contains(i)) i,
+      ];
+      final exposed = remaining.where(_exposed);
+      setState(() {
+        _hintBone = exposed.isNotEmpty ? exposed.first : remaining.first;
+        _hintStrength = 1;
+      });
+    });
   }
 
   void _loadAlbum() {
@@ -266,7 +287,7 @@ class _FossilDigGameState extends State<FossilDigGame>
         }
       }
     }
-    return uncovered >= total * .68;
+    return uncovered >= total * .55;
   }
 
   void _spawnDustParticles(Offset normPos, {required bool isHammer}) {
@@ -322,10 +343,11 @@ class _FossilDigGameState extends State<FossilDigGame>
 
   void _sweep(Offset point, Size size) {
     if (_complete || size.isEmpty) return;
+    _scheduleGentleHint();
     final previous = _lastPoint ?? point;
     final steps = max(1, ((point - previous).distance / 10).ceil());
     final isHammer = _tool == _DigTool.hammer;
-    final radius = size.shortestSide * (isHammer ? .16 : .12);
+    final radius = size.shortestSide * (isHammer ? .18 : .145);
     final before = _cleared.length;
     var newlyExposedBone = -1;
 
@@ -387,17 +409,32 @@ class _FossilDigGameState extends State<FossilDigGame>
 
   void _tap(Offset p, Size size) {
     if (_complete || size.isEmpty) return;
-    for (var i = 0; i < 6; i++) {
+    _scheduleGentleHint();
+    // Prefer the nearest exposed bone when generous touch targets overlap.
+    final candidates = List.generate(6, (i) => i)
+      ..sort((a, b) {
+        final pa = Offset(
+          _spots[a].dx * size.width,
+          _spots[a].dy * size.height,
+        );
+        final pb = Offset(
+          _spots[b].dx * size.width,
+          _spots[b].dy * size.height,
+        );
+        return (p - pa).distanceSquared.compareTo((p - pb).distanceSquared);
+      });
+    for (final i in candidates) {
       final center = Offset(
         _spots[i].dx * size.width,
         _spots[i].dy * size.height,
       );
       if (!_collected.contains(i) &&
           _exposed(i) &&
-          (p - center).distance < size.shortestSide * .15) {
+          (p - center).distance < size.shortestSide * .18) {
         setState(() {
           _collected.add(i);
           _lastFound = i;
+          _helperUsed = false;
           if (_hintBone == i) {
             _hintBone = null;
             _hintStrength = 0;
@@ -412,6 +449,7 @@ class _FossilDigGameState extends State<FossilDigGame>
             ),
           );
           if (_complete) {
+            _idleHintTimer?.cancel();
             _album.add(_species);
             _saveAlbum();
             _roarPulse = 1.0;
@@ -436,6 +474,7 @@ class _FossilDigGameState extends State<FossilDigGame>
     _lastPoint = null;
     _sweep(p, size);
     _lastPoint = null;
+    setState(() => _brush = null);
   }
 
   void _triggerRadarHint() {
@@ -446,15 +485,26 @@ class _FossilDigGameState extends State<FossilDigGame>
     ];
     if (remaining.isEmpty) return;
 
-    // Prefer a hidden bone first so radar really helps kids find buried bones
-    final hidden = remaining.where((i) => !_exposed(i)).toList();
-    final target = hidden.isNotEmpty ? hidden.first : remaining.first;
+    // Help one bone at a time; leave the rewarding collection tap to the child.
+    final visible = remaining.where(_exposed).toList();
+    final target = visible.isNotEmpty ? visible.first : remaining.first;
 
     HapticFeedback.selectionClick();
     AudioManager.instance.playFossilRadar(speak: true);
     setState(() {
       _hintBone = target;
       _hintStrength = 1.0;
+      _helperUsed = true;
+      for (var row = 0; row < _rows; row++) {
+        for (var col = 0; col < _columns; col++) {
+          final cell = Offset((col + .5) / _columns, (row + .5) / _rows);
+          if ((cell - _spots[target]).distance < .15) {
+            _cleared.add(row * _columns + col);
+          }
+        }
+      }
+      _exposedAnnounced.add(target);
+      _spawnStarBurst(_spots[target], count: 8);
     });
   }
 
@@ -480,6 +530,7 @@ class _FossilDigGameState extends State<FossilDigGame>
       _particles.clear();
       _labels.clear();
       _lastFound = null;
+      _helperUsed = false;
       _hintBone = null;
       _hintStrength = 0;
       _roarPulse = 0;
@@ -487,6 +538,7 @@ class _FossilDigGameState extends State<FossilDigGame>
       _lastPoint = null;
       _brush = null;
     });
+    _scheduleGentleHint();
   }
 
   @override
@@ -499,9 +551,7 @@ class _FossilDigGameState extends State<FossilDigGame>
           Positioned.fill(
             child: IgnorePointer(
               child: CustomPaint(
-                painter: _DinoCampBackgroundPainter(
-                  phase: _fxCtrl.value,
-                ),
+                painter: _DinoCampBackgroundPainter(phase: _fxCtrl.value),
               ),
             ),
           ),
@@ -510,7 +560,8 @@ class _FossilDigGameState extends State<FossilDigGame>
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final compact = constraints.maxHeight < 650;
+                final compact =
+                    constraints.maxHeight < 780 || constraints.maxWidth < 400;
                 return SingleChildScrollView(
                   physics: _isTouchingSand
                       ? const NeverScrollableScrollPhysics()
@@ -546,35 +597,7 @@ class _FossilDigGameState extends State<FossilDigGame>
                             _buildResearchBoard(compact),
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.90),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: _complete
-                                        ? const Color(0xFF81C784)
-                                        : const Color(0xFFE6CFA8),
-                                    width: 2,
-                                  ),
-                                ),
-                                child: Text(
-                                  _complete
-                                      ? '크앙! 공룡을 톡 눌러서 인사해 봐요! 🦖💗'
-                                      : _lastFound == null
-                                      ? '모래를 쓱쓱! 반짝이는 뼈는 톡 눌러요'
-                                      : '${_parts[_lastFound!]} 발견! 다른 뼈도 찾아봐요',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontFamily: 'Jua',
-                                    fontSize: 16.5,
-                                    color: _ink,
-                                  ),
-                                ),
-                              ),
+                              child: _buildLittleGuide(),
                             ),
                             if (!_complete) ...[
                               _buildToolBar(),
@@ -622,73 +645,86 @@ class _FossilDigGameState extends State<FossilDigGame>
     return Row(
       children: [
         Container(
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.92),
+            color: Colors.white.withValues(alpha: 0.94),
             shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFC5D8C0), width: 2),
+            border: Border.all(
+              color: const Color(0xFF477F64).withValues(alpha: 0.24),
+              width: 1.4,
+            ),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x16000000),
-                offset: Offset(0, 3),
-                blurRadius: 6,
+                color: Color(0x164E342E),
+                offset: Offset(0, 4),
+                blurRadius: 10,
               ),
             ],
           ),
           child: IconButton(
+            padding: EdgeInsets.zero,
             tooltip: '돌아가기',
             onPressed: () {
               AudioManager.instance.playClick();
               Navigator.of(context).pop();
             },
             icon: const Icon(
-              Icons.arrow_back_rounded,
-              color: _ink,
+              Icons.arrow_back_ios_new_rounded,
+              color: Color(0xFF477F64),
+              size: 18,
             ),
           ),
         ),
         const SizedBox(width: 10),
         const Expanded(
           child: Text(
-            '쓱쓱! 공룡 발굴',
-            textAlign: TextAlign.center,
+            '🦴 쓱쓱! 공룡 발굴',
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontFamily: 'Jua',
-              fontSize: 24,
+              fontSize: 20,
               color: _ink,
               shadows: [
                 Shadow(
                   color: Colors.white,
                   offset: Offset(0, 1.5),
-                  blurRadius: 0,
+                  blurRadius: 4,
                 ),
               ],
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Container(
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.92),
+            color: Colors.white.withValues(alpha: 0.94),
             shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFC5D8C0), width: 2),
+            border: Border.all(
+              color: const Color(0xFF477F64).withValues(alpha: 0.24),
+              width: 1.4,
+            ),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x16000000),
-                offset: Offset(0, 3),
-                blurRadius: 6,
+                color: Color(0x164E342E),
+                offset: Offset(0, 4),
+                blurRadius: 10,
               ),
             ],
           ),
           child: IconButton(
+            padding: EdgeInsets.zero,
             tooltip: '소리 켜기 또는 끄기',
-            onPressed: () => setState(
-              () => AudioManager.instance.toggleSound(),
-            ),
+            onPressed: () =>
+                setState(() => AudioManager.instance.toggleSound()),
             icon: Icon(
               AudioManager.instance.soundEnabled
                   ? Icons.volume_up_rounded
                   : Icons.volume_off_rounded,
-              color: _ink,
+              color: const Color(0xFF477F64),
+              size: 20,
             ),
           ),
         ),
@@ -708,14 +744,14 @@ class _FossilDigGameState extends State<FossilDigGame>
             end: Alignment.bottomCenter,
             colors: _complete
                 ? const [Color(0xFFD9F3F8), Color(0xFFE7F5D9)]
-                : const [Color(0xFFEAF2E2), Color(0xFFDFEBCE)],
+                : const [Color(0xFFF4F8ED), Color(0xFFE4EEDD)],
           ),
           borderRadius: BorderRadius.circular(26),
           border: Border.all(
             color: _complete
                 ? const Color(0xFF66BB6A)
                 : const Color(0xFFBBD0AE),
-            width: 3,
+            width: 1.5,
           ),
           boxShadow: const [
             BoxShadow(
@@ -782,7 +818,7 @@ class _FossilDigGameState extends State<FossilDigGame>
               ],
             ),
             SizedBox(
-              height: compact ? 105 : 148,
+              height: compact ? 82 : 130,
               child: AnimatedBuilder(
                 animation: Listenable.merge([_dance, _fxCtrl]),
                 builder: (context, _) => CustomPaint(
@@ -801,59 +837,56 @@ class _FossilDigGameState extends State<FossilDigGame>
             ),
             const SizedBox(height: 4),
             Row(
-              children: List.generate(
-                6,
-                (i) {
-                  final found = _collected.contains(i);
-                  final isRecent = _lastFound == i;
-                  return Expanded(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 250),
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      decoration: BoxDecoration(
-                        color: found
-                            ? (isRecent
-                                  ? const Color(0xFFFFF3C4)
-                                  : Colors.white.withValues(alpha: 0.82))
-                            : Colors.white.withValues(alpha: 0.32),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isRecent
-                              ? const Color(0xFFFFB74D)
-                              : found
-                              ? const Color(0xFF81C784)
-                              : Colors.transparent,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 26,
-                            height: 22,
-                            child: CustomPaint(
-                              painter: _PartIcon(i, _species, found),
-                            ),
-                          ),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              _parts[i],
-                              style: TextStyle(
-                                fontFamily: 'Jua',
-                                fontSize: 10,
-                                color: found ? _ink : const Color(0xFF7B8E74),
-                              ),
-                            ),
-                          ),
-                        ],
+              children: List.generate(6, (i) {
+                final found = _collected.contains(i);
+                final isRecent = _lastFound == i;
+                return Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      color: found
+                          ? (isRecent
+                                ? const Color(0xFFFFF3C4)
+                                : Colors.white.withValues(alpha: 0.82))
+                          : Colors.white.withValues(alpha: 0.32),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isRecent
+                            ? const Color(0xFFFFB74D)
+                            : found
+                            ? const Color(0xFF81C784)
+                            : Colors.transparent,
+                        width: 1.5,
                       ),
                     ),
-                  );
-                },
-              ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 26,
+                          height: 22,
+                          child: CustomPaint(
+                            painter: _PartIcon(i, _species, found),
+                          ),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            _parts[i],
+                            style: TextStyle(
+                              fontFamily: 'Jua',
+                              fontSize: 10,
+                              color: found ? _ink : const Color(0xFF7B8E74),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
             ),
           ],
         ),
@@ -861,47 +894,163 @@ class _FossilDigGameState extends State<FossilDigGame>
     );
   }
 
+  Widget _buildLittleGuide() {
+    final ready = [
+      for (var i = 0; i < 6; i++)
+        if (!_collected.contains(i) && _exposed(i)) i,
+    ];
+    final step = _complete
+        ? 2
+        : ready.isNotEmpty
+        ? 1
+        : 0;
+    final message = _complete
+        ? '안녕, 친구야! 공룡을 톡 눌러 봐요'
+        : _helperUsed
+        ? '내가 모래를 치웠어! 반짝이는 뼈를 톡!'
+        : ready.isNotEmpty
+        ? '뼈를 찾았어요! 반짝이는 곳을 톡!'
+        : _lastFound != null
+        ? '${_parts[_lastFound!]} 쏙! 다음 뼈도 찾아볼까?'
+        : '반짝이는 모래를 손가락으로 쓱쓱!';
+    return Container(
+      key: const Key('fossil-guide'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFCF4),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFE7D9BF)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0D735A3A),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: Color(0xFFE7EFDC),
+              shape: BoxShape.circle,
+            ),
+            child: const Text('🦕', style: TextStyle(fontSize: 29)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  message,
+                  style: const TextStyle(
+                    fontFamily: 'Jua',
+                    fontSize: 14,
+                    color: _ink,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Row(
+                  children: List.generate(
+                    3,
+                    (i) => Expanded(
+                      child: Container(
+                        margin: EdgeInsets.only(right: i == 2 ? 0 : 5),
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        decoration: BoxDecoration(
+                          color: i == step
+                              ? const Color(0xFF577F65)
+                              : const Color(0xFFF0EBDF),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            ['1 쓱쓱', '2 톡!', '3 짠!'][i],
+                            style: TextStyle(
+                              fontFamily: 'Jua',
+                              fontSize: 12,
+                              color: i == step
+                                  ? Colors.white
+                                  : const Color(0xFF8B8D7A),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildToolBar() {
-    return Row(
-      children: [
-        Expanded(
-          child: _ToolChipButton(
-            emoji: '🖌️',
-            label: '부드러운 붓',
-            selected: _tool == _DigTool.brush,
-            activeColor: const Color(0xFF5D9C76),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              AudioManager.instance.playClick();
-              setState(() => _tool = _DigTool.brush);
-            },
-          ),
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: const Color(0xFFD6C7AD).withValues(alpha: 0.60),
+          width: 1.4,
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _ToolChipButton(
-            emoji: '⛏️',
-            label: '튼튼 돌망치',
-            selected: _tool == _DigTool.hammer,
-            activeColor: const Color(0xFFD98245),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              AudioManager.instance.playClick();
-              setState(() => _tool = _DigTool.hammer);
-            },
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x144E342E),
+            offset: Offset(0, 4),
+            blurRadius: 10,
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _ToolChipButton(
-            emoji: '🔍',
-            label: '화석 탐지기',
-            selected: _hintStrength > 0,
-            activeColor: const Color(0xFF4D96C9),
-            onTap: _triggerRadarHint,
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _ToolChipButton(
+              emoji: '🖌️',
+              label: '쓱쓱 붓',
+              selected: _tool == _DigTool.brush,
+              activeColor: const Color(0xFF5D9C76),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                AudioManager.instance.playClick();
+                setState(() => _tool = _DigTool.brush);
+              },
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 6),
+          Expanded(
+            child: _ToolChipButton(
+              emoji: '⛏️',
+              label: '톡톡 망치',
+              selected: _tool == _DigTool.hammer,
+              activeColor: const Color(0xFFD98245),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                AudioManager.instance.playClick();
+                setState(() => _tool = _DigTool.hammer);
+              },
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _ToolChipButton(
+              emoji: '🔍',
+              label: '도와줘!',
+              selected: _hintStrength > 0,
+              activeColor: const Color(0xFF4D96C9),
+              onTap: _triggerRadarHint,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -912,10 +1061,10 @@ class _FossilDigGameState extends State<FossilDigGame>
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFFA47047), Color(0xFF7D5232)],
+          colors: [Color(0xFFC49769), Color(0xFF9C714C)],
         ),
         borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: const Color(0xFF5D3A22), width: 2.5),
+        border: Border.all(color: const Color(0xFF8D694C), width: 1.5),
         boxShadow: const [
           BoxShadow(
             color: Color(0x334E342E),
@@ -925,7 +1074,7 @@ class _FossilDigGameState extends State<FossilDigGame>
         ],
       ),
       child: AspectRatio(
-        aspectRatio: compact ? 1.3 : 1.12,
+        aspectRatio: compact ? 1.16 : 1.12,
         child: LayoutBuilder(
           builder: (context, box) {
             final size = box.biggest;
@@ -1014,11 +1163,7 @@ class _FossilDigGameState extends State<FossilDigGame>
         children: [
           const Text(
             '🌿  발굴 성공!  🌿',
-            style: TextStyle(
-              fontFamily: 'Jua',
-              fontSize: 26,
-              color: _ink,
-            ),
+            style: TextStyle(fontFamily: 'Jua', fontSize: 26, color: _ink),
           ),
           const SizedBox(height: 6),
           Container(
@@ -1057,10 +1202,7 @@ class _FossilDigGameState extends State<FossilDigGame>
                 onPressed: _onTapAwakenedDino,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: const Color(0xFF477F64),
-                  side: const BorderSide(
-                    color: Color(0xFF477F64),
-                    width: 2,
-                  ),
+                  side: const BorderSide(color: Color(0xFF477F64), width: 2),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 18,
                     vertical: 14,
@@ -1069,10 +1211,7 @@ class _FossilDigGameState extends State<FossilDigGame>
                 icon: const Icon(Icons.volume_up_rounded),
                 label: const Text(
                   '울음소리 듣기',
-                  style: TextStyle(
-                    fontFamily: 'Jua',
-                    fontSize: 17,
-                  ),
+                  style: TextStyle(fontFamily: 'Jua', fontSize: 17),
                 ),
               ),
               FilledButton.icon(
@@ -1088,10 +1227,7 @@ class _FossilDigGameState extends State<FossilDigGame>
                 icon: const Icon(Icons.explore_rounded),
                 label: const Text(
                   '다음 공룡 찾기',
-                  style: TextStyle(
-                    fontFamily: 'Jua',
-                    fontSize: 19,
-                  ),
+                  style: TextStyle(fontFamily: 'Jua', fontSize: 19),
                 ),
               ),
             ],
@@ -1125,157 +1261,140 @@ class _FossilDigGameState extends State<FossilDigGame>
             alignment: WrapAlignment.center,
             spacing: 8,
             runSpacing: 8,
-            children: List.generate(
-              _names.length,
-              (i) {
-                final unlocked = _album.contains(i);
-                return ActionChip(
-                  onPressed: unlocked
-                      ? () {
-                          AudioManager.instance.playFossilDinoTap(i);
-                          showDialog<void>(
-                            context: context,
-                            builder: (context) => AlertDialog(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(24),
-                              ),
-                              title: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      _names[i],
-                                      style: const TextStyle(
-                                        fontFamily: 'Jua',
-                                        color: _ink,
-                                      ),
+            children: List.generate(_names.length, (i) {
+              final unlocked = _album.contains(i);
+              return ActionChip(
+                onPressed: unlocked
+                    ? () {
+                        AudioManager.instance.playFossilDinoTap(i);
+                        showDialog<void>(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _names[i],
+                                    style: const TextStyle(
+                                      fontFamily: 'Jua',
+                                      color: _ink,
                                     ),
-                                  ),
-                                  IconButton(
-                                    tooltip: '울음소리 듣기',
-                                    onPressed: () =>
-                                        AudioManager.instance.playFossilDinoTap(
-                                          i,
-                                        ),
-                                    icon: const Icon(
-                                      Icons.volume_up_rounded,
-                                      color: Color(0xFF477F64),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              content: SizedBox(
-                                width: 300,
-                                child: SingleChildScrollView(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      GestureDetector(
-                                        onTap: () => AudioManager.instance
-                                            .playFossilDinoTap(i),
-                                        child: Container(
-                                          height: 150,
-                                          decoration: BoxDecoration(
-                                            gradient: const LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: [
-                                                Color(0xFFD9F3F8),
-                                                Color(0xFFE7F5D9),
-                                              ],
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              18,
-                                            ),
-                                          ),
-                                          child: CustomPaint(
-                                            painter: _DinosaurPainter(
-                                              species: i,
-                                              collected: const {
-                                                0,
-                                                1,
-                                                2,
-                                                3,
-                                                4,
-                                                5,
-                                              },
-                                              alive: true,
-                                              phase: 0,
-                                            ),
-                                            child: const SizedBox.expand(),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFFFF8E1),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          _diets[i],
-                                          style: const TextStyle(
-                                            fontFamily: 'Jua',
-                                            fontSize: 13,
-                                            color: Color(0xFF795548),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        _facts[i],
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                          fontFamily: 'Jua',
-                                          fontSize: 15.5,
-                                          color: _ink,
-                                        ),
-                                      ),
-                                    ],
                                   ),
                                 ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(context),
-                                  child: const Text(
-                                    '닫기',
-                                    style: TextStyle(fontFamily: 'Jua'),
+                                IconButton(
+                                  tooltip: '울음소리 듣기',
+                                  onPressed: () => AudioManager.instance
+                                      .playFossilDinoTap(i),
+                                  icon: const Icon(
+                                    Icons.volume_up_rounded,
+                                    color: Color(0xFF477F64),
                                   ),
                                 ),
                               ],
                             ),
-                          );
-                        }
-                      : null,
-                  avatar: Icon(
-                    unlocked ? Icons.check_circle : Icons.pets,
-                    size: 18,
-                    color: unlocked
-                        ? const Color(0xFF477F64)
-                        : Colors.brown.shade200,
-                  ),
-                  label: Text(
-                    _names[i],
-                    style: const TextStyle(
-                      fontFamily: 'Jua',
-                      fontSize: 12,
-                    ),
-                  ),
-                  backgroundColor: unlocked
-                      ? const Color(0xFFDDF0D5)
-                      : const Color(0xFFF3EBD9),
-                  side: unlocked
-                      ? const BorderSide(color: Color(0xFF81C784), width: 1.2)
-                      : BorderSide.none,
-                );
-              },
-            ),
+                            content: SizedBox(
+                              width: 300,
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    GestureDetector(
+                                      onTap: () => AudioManager.instance
+                                          .playFossilDinoTap(i),
+                                      child: Container(
+                                        height: 150,
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [
+                                              Color(0xFFD9F3F8),
+                                              Color(0xFFE7F5D9),
+                                            ],
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                        ),
+                                        child: CustomPaint(
+                                          painter: _DinosaurPainter(
+                                            species: i,
+                                            collected: const {0, 1, 2, 3, 4, 5},
+                                            alive: true,
+                                            phase: 0,
+                                          ),
+                                          child: const SizedBox.expand(),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFFF8E1),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        _diets[i],
+                                        style: const TextStyle(
+                                          fontFamily: 'Jua',
+                                          fontSize: 13,
+                                          color: Color(0xFF795548),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      _facts[i],
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontFamily: 'Jua',
+                                        fontSize: 15.5,
+                                        color: _ink,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(context),
+                                child: const Text(
+                                  '닫기',
+                                  style: TextStyle(fontFamily: 'Jua'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                    : null,
+                avatar: Icon(
+                  unlocked ? Icons.check_circle : Icons.pets,
+                  size: 18,
+                  color: unlocked
+                      ? const Color(0xFF477F64)
+                      : Colors.brown.shade200,
+                ),
+                label: Text(
+                  _names[i],
+                  style: const TextStyle(fontFamily: 'Jua', fontSize: 12),
+                ),
+                backgroundColor: unlocked
+                    ? const Color(0xFFDDF0D5)
+                    : const Color(0xFFF3EBD9),
+                side: unlocked
+                    ? const BorderSide(color: Color(0xFF81C784), width: 1.2)
+                    : BorderSide.none,
+              );
+            }),
           ),
         ],
       ),
@@ -1300,45 +1419,53 @@ class _ToolChipButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? activeColor : Colors.white.withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected ? Colors.white : const Color(0xFFD6C7AD),
-            width: 2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: selected
-                  ? activeColor.withValues(alpha: 0.32)
-                  : const Color(0x14000000),
-              offset: const Offset(0, 3),
-              blurRadius: 6,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          constraints: const BoxConstraints(minHeight: 48),
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? activeColor
+                : Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? Colors.white : const Color(0xFFD6C7AD),
+              width: 2,
             ),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(emoji, style: const TextStyle(fontSize: 16)),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: 'Jua',
-                  fontSize: 12.5,
-                  color: selected ? Colors.white : _ink,
+            boxShadow: [
+              BoxShadow(
+                color: selected
+                    ? activeColor.withValues(alpha: 0.32)
+                    : const Color(0x14000000),
+                offset: const Offset(0, 3),
+                blurRadius: 6,
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(emoji, style: const TextStyle(fontSize: 16)),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Jua',
+                    fontSize: 12.5,
+                    color: selected ? Colors.white : _ink,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1365,11 +1492,7 @@ class _DinoCampBackgroundPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Color(0xFFDDF5EC),
-            Color(0xFFFFF8E8),
-            Color(0xFFFBECD2),
-          ],
+          colors: [Color(0xFFDDF5EC), Color(0xFFFFF8E8), Color(0xFFFBECD2)],
           stops: [0.0, 0.55, 1.0],
         ).createShader(Offset.zero & size),
     );
@@ -1494,9 +1617,9 @@ class _SandPainter extends CustomPainter {
   // Precomputed grid data & reused Paint objects (zero per-frame GC churn)
   static final List<Paint> _shadePaints = [
     Paint()..color = const Color(0xFFEAC68F),
-    Paint()..color = const Color(0xFFE7C187),
-    Paint()..color = const Color(0xFFEFCC96),
-    Paint()..color = const Color(0xFFE5BD82),
+    Paint()..color = const Color(0xFFEAC68F),
+    Paint()..color = const Color(0xFFECCA95),
+    Paint()..color = const Color(0xFFE9C48D),
   ];
   static final Paint _grainPaint = Paint()..color = const Color(0x559E7342);
   static final Paint _pebblePaint = Paint()..color = const Color(0x33704D2B);
@@ -1552,11 +1675,7 @@ class _SandPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFC2895B),
-            Color(0xFFB3794C),
-            Color(0xFF9F683F),
-          ],
+          colors: [Color(0xFFC2895B), Color(0xFFB3794C), Color(0xFF9F683F)],
         ).createShader(Offset.zero & size),
     );
 
@@ -1614,8 +1733,8 @@ class _SandPainter extends CustomPainter {
         if (cleared.contains(idx)) continue;
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromLTWH(col * cw - .8, row * ch - .8, cw + 1.6, ch + 1.6),
-            const Radius.circular(7),
+            Rect.fromLTWH(col * cw - 1.5, row * ch - 1.5, cw + 3, ch + 3),
+            const Radius.circular(3),
           ),
           _shadePaints[_cellShadeIdx[idx]],
         );
@@ -1650,8 +1769,16 @@ class _SandPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
       final offset = isExposed ? Offset(cw * 1.7, -ch * 1.7) : Offset.zero;
       final arm = 4.5 * glintScale;
-      canvas.drawLine(p + offset - Offset(arm, 0), p + offset + Offset(arm, 0), paint);
-      canvas.drawLine(p + offset - Offset(0, arm), p + offset + Offset(0, arm), paint);
+      canvas.drawLine(
+        p + offset - Offset(arm, 0),
+        p + offset + Offset(arm, 0),
+        paint,
+      );
+      canvas.drawLine(
+        p + offset - Offset(0, arm),
+        p + offset + Offset(0, arm),
+        paint,
+      );
 
       if (isExposed) {
         final badgeCenter = Offset(p.dx, p.dy - size.shortestSide * .105);
@@ -2132,7 +2259,11 @@ class _DinosaurPainter extends CustomPainter {
     }
 
     if (alive) {
-      canvas.drawCircle(head + const Offset(10, -4), 4.2, Paint()..color = _ink);
+      canvas.drawCircle(
+        head + const Offset(10, -4),
+        4.2,
+        Paint()..color = _ink,
+      );
       canvas.drawCircle(
         head + const Offset(11.3, -5.2),
         1.4,
@@ -2154,16 +2285,10 @@ class _DinosaurPainter extends CustomPainter {
           Paint()..color = const Color(0xFFE57373),
         );
         final noteTp = TextPainter(
-          text: const TextSpan(
-            text: '🎵💗',
-            style: TextStyle(fontSize: 16),
-          ),
+          text: const TextSpan(text: '🎵💗', style: TextStyle(fontSize: 16)),
           textDirection: TextDirection.ltr,
         )..layout();
-        noteTp.paint(
-          canvas,
-          head + Offset(28, -28 - (1 - roarPulse) * 16),
-        );
+        noteTp.paint(canvas, head + Offset(28, -28 - (1 - roarPulse) * 16));
       } else {
         canvas.drawArc(
           Rect.fromCenter(

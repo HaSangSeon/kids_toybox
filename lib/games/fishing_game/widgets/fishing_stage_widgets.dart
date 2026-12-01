@@ -3,8 +3,10 @@ part of '../fishing_game_game.dart';
 extension _FishingGameStageExtension on _FishingGameState {
   // ── 헤더 카드 위젯 ──
   Widget _buildHeaderCard() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Wrap(
+ alignment: WrapAlignment.spaceEvenly,
+ crossAxisAlignment: WrapCrossAlignment.center,
+ spacing: 6, runSpacing: 8,
       children: [
         // 뒤로가기 버튼
         Material(

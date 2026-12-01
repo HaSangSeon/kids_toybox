@@ -35,7 +35,7 @@ class _CarSelectTile extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(8.0),
               child: Center(
-                child: Column(
+                child: FittedBox(fit: BoxFit.scaleDown, child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     FittedBox(
@@ -51,7 +51,7 @@ class _CarSelectTile extends StatelessWidget {
                       ),
                     ),
                   ],
-                ),
+                )),
               ),
             ),
             // Mud badge indicating dirty status

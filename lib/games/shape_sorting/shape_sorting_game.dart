@@ -8,6 +8,7 @@ import 'package:confetti/confetti.dart';
 import 'package:rive/rive.dart' hide LinearGradient, RadialGradient;
 import '../../core/audio/audio_manager.dart';
 import '../../core/theme/kids_theme.dart';
+import '../../core/widgets/boutique_game_chrome.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shape Sorting Game — 모양 쏙쏙! (4~5세 눈높이 한국어 음성 & 프리미엄 원목 교구 놀이)
@@ -722,314 +723,104 @@ class _ShapeSortingGameState extends State<ShapeSortingGame>
   // ── Header ─────────────────────────────────────────────────────────────
 
   Widget _buildHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      child: Row(
-        children: [
-          // 뒤로가기 버튼
-          GestureDetector(
-            onTap: () {
-              AudioManager.instance.playClick();
-              Navigator.of(context).pop();
-            },
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.96),
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFFFE082), width: 2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x18000000),
-                    offset: Offset(0, 4),
-                    blurRadius: 10,
-                  ),
-                ],
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: Color(0xFFFF5252),
-                  size: 18,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          // 중앙 타이틀 + 누적 스타 배지
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Colors.white, Color(0xFFFFFDF5)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFFFFE082), width: 2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x148D6E63),
-                    offset: Offset(0, 3),
-                    blurRadius: 8,
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('🧩', style: TextStyle(fontSize: 16)),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      '모양 쏙쏙',
-                      style: GoogleFonts.jua(
-                        fontSize: 17,
-                        color: const Color(0xFF4E342E),
-                        fontWeight: FontWeight.bold,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFFF8E1), Color(0xFFFFECB3)],
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                      border:
-                          Border.all(color: const Color(0xFFFFB74D), width: 1.2),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('🌟', style: TextStyle(fontSize: 11)),
-                        const SizedBox(width: 3),
-                        Text(
-                          '$_totalStars',
-                          style: GoogleFonts.jua(
-                            fontSize: 12,
-                            color: const Color(0xFFE65100),
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          // 단계 선택 버튼
-          GestureDetector(
-            onTap: () {
-              AudioManager.instance.playClick();
-              _showDifficultyDialog();
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFFB74D), Color(0xFFFF8F00)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white, width: 2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x33FF9800),
-                    offset: Offset(0, 4),
-                    blurRadius: 8,
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('⭐', style: TextStyle(fontSize: 14)),
-                  const SizedBox(width: 4),
-                  Text(
-                    '$_level단계',
-                    style: GoogleFonts.jua(
-                      fontSize: 14,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return BoutiqueTopBar(
+      title: '모양 쏙쏙',
+      emoji: '🧩',
+      accentColor: const Color(0xFF5C6BC0),
+      titleColor: BoutiquePalette.cocoa,
+      onBack: () => Navigator.of(context).pop(),
+      trailing: [
+        BoutiqueCircleIcon(
+          icon: _hintedShape != null
+              ? Icons.volume_up_rounded
+              : Icons.lightbulb_outline_rounded,
+          iconColor: _hintedShape != null
+              ? const Color(0xFFE91E63)
+              : const Color(0xFFE68A2E),
+          fillColor: _hintedShape != null
+              ? const Color(0xFFFFF0F6)
+              : BoutiquePalette.milky,
+          tooltip: '힌트 듣기',
+          size: 36,
+          onTap: _speakNextHintFromMascot,
+        ),
+        BoutiqueCircleIcon(
+          icon: Icons.refresh_rounded,
+          iconColor: const Color(0xFF0288D1),
+          tooltip: '모양 쏟기',
+          size: 36,
+          onTap: _shakeAndPour,
+        ),
+        BoutiqueStatPill(
+          emoji: '⭐',
+          label: '$_level단계',
+          bgColor: const Color(0xFFFFF8E6),
+          textColor: const Color(0xFFB76E00),
+          borderColor: const Color(0xFFFFCC80),
+          trailingIcon: Icons.keyboard_arrow_down_rounded,
+          onTap: () {
+            AudioManager.instance.playClick();
+            _showDifficultyDialog();
+          },
+        ),
+      ],
     );
   }
 
-  // ── 시바 친구 마스코트 셸프 & 음성 힌트 & 쏟기 ──────────────────────────
+  // ── 시바 친구 슬림 안내 리본 ─────────────────────────────────────────────
 
   Widget _buildMascotShelf() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          // Rive 시바 마스코트 아바타 (터치 시 음성 힌트!)
-          GestureDetector(
-            onTap: _speakNextHintFromMascot,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    gradient: const RadialGradient(
-                      colors: [Color(0xFFFFFDE7), Color(0xFFFFE082)],
-                    ),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.amber.withValues(alpha: 0.38),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: RiveAnimation.asset(
-                      'assets/rive/dog.riv',
-                      artboard: 'Shiba',
-                      animations: [
-                        _isShibaCelebrating ? 'WinEndState' : 'Anim_shiba'
-                      ],
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: -2,
-                  bottom: -2,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFF4081),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                    child: const Icon(
-                      Icons.volume_up_rounded,
-                      size: 11,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          // 시바의 실시간 말풍선 (터치해도 음성 힌트 재생!)
-          Expanded(
-            child: GestureDetector(
-              onTap: _speakNextHintFromMascot,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.96),
-                  borderRadius: BorderRadius.circular(18),
-                  border:
-                      Border.all(color: const Color(0xFFFFD54F), width: 1.8),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x148D6E63),
-                      offset: Offset(0, 3),
-                      blurRadius: 8,
-                    ),
+    return BoutiqueSubStrip(
+      accentColor: const Color(0xFFFFCC80),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      child: GestureDetector(
+        onTap: _speakNextHintFromMascot,
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFFF8E1),
+                shape: BoxShape.circle,
+              ),
+              child: ClipOval(
+                child: RiveAnimation.asset(
+                  'assets/rive/dog.riv',
+                  artboard: 'Shiba',
+                  animations: [
+                    _isShibaCelebrating ? 'WinEndState' : 'Anim_shiba',
                   ],
-                ),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: Text(
-                    _shibaSpeech,
-                    key: ValueKey<String>(_shibaSpeech),
-                    style: GoogleFonts.jua(
-                      fontSize: 13,
-                      color: const Color(0xFF4E342E),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  fit: BoxFit.cover,
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 6),
-
-          // 🔊 음성 힌트 듣기 버튼
-          _VoiceWaveBadge(
-            isActive: _hintedShape != null,
-            onTap: _speakNextHintFromMascot,
-          ),
-          const SizedBox(width: 6),
-
-          // 우르르 쏟기 버튼
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: _shakeAndPour,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF4FC3F7), Color(0xFF0288D1)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+            const SizedBox(width: 8),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: Text(
+                  _shibaSpeech,
+                  key: ValueKey<String>(_shibaSpeech),
+                  style: GoogleFonts.jua(
+                    fontSize: 12.5,
+                    color: BoutiquePalette.cocoa,
                   ),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: Colors.white, width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.blue.withValues(alpha: 0.28),
-                      blurRadius: 6,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('🎲', style: TextStyle(fontSize: 13)),
-                    const SizedBox(width: 3),
-                    Text(
-                      '쏟기',
-                      style:
-                          GoogleFonts.jua(fontSize: 12.5, color: Colors.white),
-                    ),
-                  ],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 6),
+            Text(
+              '🌟 $_totalStars',
+              style: GoogleFonts.jua(
+                fontSize: 12,
+                color: const Color(0xFFB76E00),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1039,63 +830,24 @@ class _ShapeSortingGameState extends State<ShapeSortingGame>
   Widget _buildThemeChipsBar() {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      physics: const BouncingScrollPhysics(),
       child: Row(
         children: ShapeThemeCategory.values.map((theme) {
           final isSelected = _selectedTheme == theme;
           return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
+            padding: const EdgeInsets.only(right: 6),
+            child: BoutiqueSoftChip(
+              label: theme.label,
+              selected: isSelected,
+              activeColor: theme.accentColor,
+              inactiveBg: Colors.white.withValues(alpha: 0.90),
               onTap: () {
                 if (_selectedTheme == theme) return;
                 AudioManager.instance.playClick();
-                setState(() {
-                  _selectedTheme = theme;
-                });
+                setState(() => _selectedTheme = theme);
                 _startNewRound(playIntroVoice: false);
               },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
-                decoration: BoxDecoration(
-                  gradient: isSelected
-                      ? LinearGradient(
-                          colors: [
-                            theme.accentColor,
-                            Color.lerp(
-                                theme.accentColor, const Color(0xFFBF360C), 0.25)!,
-                          ],
-                        )
-                      : null,
-                  color: isSelected
-                      ? null
-                      : Colors.white.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color:
-                        isSelected ? Colors.white : const Color(0xFFFFE082),
-                    width: isSelected ? 2 : 1.4,
-                  ),
-                  boxShadow: [
-                    if (isSelected)
-                      BoxShadow(
-                        color: theme.accentColor.withValues(alpha: 0.35),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                  ],
-                ),
-                child: Text(
-                  theme.label,
-                  style: GoogleFonts.jua(
-                    fontSize: 12.5,
-                    color: isSelected ? Colors.white : const Color(0xFF5D4037),
-                    fontWeight:
-                        isSelected ? FontWeight.bold : FontWeight.normal,
-                  ),
-                ),
-              ),
             ),
           );
         }).toList(),
@@ -1465,48 +1217,18 @@ class _ShapeSortingGameState extends State<ShapeSortingGame>
       );
     }
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 14),
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white, Color(0xFFFFFAF0)],
-        ),
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: const Color(0xFFFFCA28), width: 3.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0xFFE0A82E),
-            offset: Offset(0, 4),
-            blurRadius: 0,
-          ),
-          BoxShadow(
-            color: Color(0x22795548),
-            offset: Offset(0, 10),
-            blurRadius: 16,
-          ),
-        ],
-      ),
+    return BoutiqueBottomDock(
+      accentColor: const Color(0xFFE0B253),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Text('✨', style: TextStyle(fontSize: 12)),
-              const SizedBox(width: 4),
-              Text(
-                '모양을 톡! 터치하거나 구멍으로 끌어다 놓아보세요',
-                style: GoogleFonts.jua(
-                  fontSize: 12,
-                  color: const Color(0xFF795548),
-                ),
-              ),
-              const SizedBox(width: 4),
-              const Text('✨', style: TextStyle(fontSize: 12)),
-            ],
+          Text(
+            '✨ 모양을 톡 누르거나 구멍으로 끌어다 놓아보세요',
+            style: GoogleFonts.jua(
+              fontSize: 12,
+              color: BoutiquePalette.cocoaSoft,
+            ),
           ),
           const SizedBox(height: 8),
           SingleChildScrollView(

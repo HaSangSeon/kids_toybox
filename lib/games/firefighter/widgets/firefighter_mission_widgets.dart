@@ -41,10 +41,10 @@ extension _FirefighterMissionExtension on _FirefighterGameState {
                     children: [
                       Row(
                         children: [
-                          Text(
+                          Flexible(child: Text(
                             '삐뽀삐뽀! 긴급 출동 미션!',
                             style: GoogleFonts.jua(fontSize: 19, color: const Color(0xFFFF5964)),
-                          ),
+                          )),
                           const SizedBox(width: 4),
                           const Text('🚨', style: TextStyle(fontSize: 16)),
                         ],

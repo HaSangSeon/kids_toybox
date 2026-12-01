@@ -989,6 +989,73 @@ class AudioManager {
     await playVoice('audio/voice_ice_oops.wav');
   }
 
+  // 🍨 아이스크림 손님 냠냠 먹여주기 (Customer Feeding) 전용 사운드 & 음성
+  int _iceFeedVoiceIdx = 0;
+  static const List<String> _iceFeedVoices = [
+    'audio/voice_ice_nyam1.wav',
+    'audio/voice_ice_nyam2.wav',
+    'audio/voice_ice_nyam3.wav',
+  ];
+
+  Future<void> playIceCreamFeedIntro() async {
+    if (!_soundEnabled) return;
+    await playVoice('audio/voice_ice_feed_intro.wav');
+  }
+
+  Future<void> playIceCreamFeedAah() async {
+    if (!_soundEnabled) return;
+    await playVoice('audio/voice_ice_aah.wav');
+  }
+
+  /// 한 입 먹을 때: 냠/바삭 효과음 + 한 입마다 올라가는 실로폰 음계 + 동물 울음 + 한국어 음성
+  Future<void> playIceCreamFeedBite({
+    required String animalId,
+    required int biteIndex,
+    required bool isCone,
+    required bool isFinal,
+  }) async {
+    if (!_soundEnabled) return;
+    await playEffect(
+      isCone ? 'audio/icecream_cone_crunch.wav' : 'audio/icecream_chomp.wav',
+      rate: isCone ? 1.0 : (biteIndex.isEven ? 1.0 : 1.08),
+    );
+    final note = _scaleNotes[biteIndex.clamp(0, _scaleNotes.length - 1)];
+    Future.delayed(const Duration(milliseconds: 80), () {
+      playSuccessSound(note);
+    });
+    Future.delayed(const Duration(milliseconds: 150), () {
+      _playAnimalSound(_getCreatureRealSoundPath(animalId), rate: 1.15);
+    });
+    if (isFinal) {
+      Future.delayed(const Duration(milliseconds: 420), () {
+        playSuccessSound('audio/jigsaw_success.wav', rate: 1.05);
+      });
+      Future.delayed(const Duration(milliseconds: 520), () {
+        playVoice('audio/voice_ice_thanks.wav');
+      });
+    } else {
+      Future.delayed(const Duration(milliseconds: 200), () {
+        if (isCone) {
+          playVoice('audio/voice_ice_crunch.wav');
+        } else {
+          playVoice(_iceFeedVoices[_iceFeedVoiceIdx++ % _iceFeedVoices.length]);
+        }
+      });
+    }
+  }
+
+  /// 다 먹은 손님을 톡 누르면: 하트 효과음 + 동물 애교 소리 + "히히, 간지러워!"
+  Future<void> playIceCreamCustomerHappy(String animalId) async {
+    if (!_soundEnabled) return;
+    await playEffect('audio/item_heart.wav', rate: 1.1);
+    Future.delayed(const Duration(milliseconds: 80), () {
+      _playAnimalSound(_getCreatureRealSoundPath(animalId), rate: 1.2);
+    });
+    Future.delayed(const Duration(milliseconds: 160), () {
+      playVoice('audio/voice_ice_giggle.wav');
+    });
+  }
+
   // 🦴 쓱쓱! 공룡 화석 발굴 (Fossil Dig) 전용 입체 효과음 & 한국어 음성
   int _fossilBrushCounter = 0;
 
@@ -1065,6 +1132,91 @@ class AudioManager {
     Future.delayed(const Duration(milliseconds: 120), () {
       playVoice('audio/voice_fossil_dino_${species.clamp(0, 11)}.wav');
     });
+  }
+
+  // 🔮 반짝반짝 마법 스노우볼 공방 (Magic Snow Globe) 전용 사운드 & 오르골
+  Future<void> playSnowGlobeGlitter({double pitch = 1.0}) async {
+    if (!_soundEnabled) return;
+    await playEffect('audio/snowglobe_glitter.wav', rate: pitch.clamp(0.9, 1.25));
+  }
+
+  Future<void> playSnowGlobeWaterFill({bool speak = true}) async {
+    if (!_soundEnabled) return;
+    await playEffect('audio/snowglobe_water_fill.wav', rate: 1.0);
+    if (speak) {
+      Future.delayed(const Duration(milliseconds: 220), () {
+        playVoice('audio/voice_snowglobe_water.wav');
+      });
+    }
+  }
+
+  Future<void> playSnowGlobeShake({bool speak = false}) async {
+    if (!_soundEnabled) return;
+    await playEffect('audio/snowglobe_shake.wav', rate: 1.0);
+    if (speak) {
+      Future.delayed(const Duration(milliseconds: 180), () {
+        playVoice('audio/voice_snowglobe_shake.wav');
+      });
+    }
+  }
+
+  Future<void> playSnowGlobeLightToggle({required bool isOn}) async {
+    if (!_soundEnabled) return;
+    await playEffect('audio/snowglobe_light_click.wav', rate: isOn ? 1.06 : 0.92);
+    if (isOn) {
+      Future.delayed(const Duration(milliseconds: 180), () {
+        playVoice('audio/voice_snowglobe_magic.wav');
+      });
+    }
+  }
+
+  Future<void> playSnowGlobeMusicBox({
+    required bool useLullaby,
+    bool speak = false,
+  }) async {
+    if (!_soundEnabled) return;
+    await playEffect('audio/snowglobe_windup.wav', rate: 1.0);
+    Future.delayed(const Duration(milliseconds: 420), () {
+      playSuccessSound(
+        useLullaby
+            ? 'audio/snowglobe_musicbox_lullaby.wav'
+            : 'audio/snowglobe_musicbox_twinkle.wav',
+        rate: 1.0,
+      );
+    });
+    if (speak) {
+      Future.delayed(const Duration(milliseconds: 240), () {
+        playVoice('audio/voice_snowglobe_music.wav');
+      });
+    }
+  }
+
+  Future<void> playSnowGlobeFigureTap(String figureId) async {
+    if (!_soundEnabled) return;
+    await playEffect('audio/snowglobe_glitter.wav', rate: 1.15);
+    final sfx = switch (figureId) {
+      'unicorn' => 'audio/heal_sparkle.wav',
+      'bear' => 'audio/animal_bear.wav',
+      'penguin' => 'audio/animal_penguin.wav',
+      'dino' => 'audio/jump_trex.wav',
+      'cat' => 'audio/animal_cat.wav',
+      _ => 'audio/chime.wav',
+    };
+    Future.delayed(const Duration(milliseconds: 80), () {
+      _playAnimalSound(sfx, rate: 1.14);
+    });
+  }
+
+  Future<void> playSnowGlobeSaved() async {
+    if (!_soundEnabled) return;
+    await playSuccessSound('audio/jigsaw_success.wav', rate: 1.06);
+    Future.delayed(const Duration(milliseconds: 180), () {
+      playVoice('audio/voice_snowglobe_saved.wav');
+    });
+  }
+
+  void stopSnowGlobeMusicBox() {
+    _successPlayer.stop();
   }
 
   // Dispose players

@@ -1,3 +1,4 @@
+import '../../core/widgets/game_viewport.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
@@ -521,7 +522,7 @@ class _XylophoneGameState extends State<XylophoneGame>
 
           // ── 메인 UI (어린이 맞춤 직관적 레이아웃) ──
           SafeArea(
-            child: Column(
+            child: GameViewport(minHeight: 640, child: Column(
               children: [
                 _buildHeader(),
                 const SizedBox(height: 2),
@@ -569,7 +570,7 @@ class _XylophoneGameState extends State<XylophoneGame>
                   ),
                 ),
               ],
-            ),
+            )),
           ),
         ],
       ),
@@ -770,10 +771,10 @@ class _XylophoneGameState extends State<XylophoneGame>
           children: [
             const Text('👆', style: TextStyle(fontSize: 18)),
             const SizedBox(width: 8),
-            Text(
+            Flexible(child: Text(
               '건반을 톡톡 눌러서 예쁜 멜로디를 만들어봐요!',
               style: GoogleFonts.jua(fontSize: 14, color: KidsTheme.textDark),
-            ),
+            )),
           ],
         ),
       ),

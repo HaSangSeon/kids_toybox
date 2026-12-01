@@ -115,8 +115,10 @@ extension _FirefighterStageExtension on _FirefighterGameState {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Wrap(
+ alignment: WrapAlignment.spaceEvenly,
+ crossAxisAlignment: WrapCrossAlignment.center,
+ spacing: 6, runSpacing: 8,
         children: [
           // 🏠 Home / Back Button
           Material(

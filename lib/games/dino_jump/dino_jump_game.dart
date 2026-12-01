@@ -791,8 +791,10 @@ class _DinoJumpGameState extends State<DinoJumpGame>
                                 style: GoogleFonts.jua(fontSize: 20, color: KidsTheme.textDark),
                               ),
                               const SizedBox(height: 10),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              Wrap(
+ alignment: WrapAlignment.spaceEvenly,
+ crossAxisAlignment: WrapCrossAlignment.center,
+ spacing: 6, runSpacing: 8,
                                 children: [
                                   // 피하기 안내
                                   Container(

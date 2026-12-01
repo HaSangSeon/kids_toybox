@@ -1364,10 +1364,10 @@ class _FruitSlicerGameState extends State<FruitSlicerGame> with TickerProviderSt
                                   children: [
                                     Row(
                                       children: [
-                                        Text(
+                                        Flexible(child: Text(
                                           info.name,
                                           style: GoogleFonts.jua(fontSize: 17, color: Colors.white),
-                                        ),
+                                        )),
                                         if (isCurrent) ...[
                                           const SizedBox(width: 8),
                                           Container(

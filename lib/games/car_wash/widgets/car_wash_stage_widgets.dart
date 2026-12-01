@@ -21,11 +21,11 @@ extension _CarWashStageExtension on _CarWashGameState {
                 ),
               ),
               const Spacer(),
-              Text('🚗 세차장에 어서오세요!',
+              Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: Text('🚗 세차장에 어서오세요!',
                 style: GoogleFonts.jua(fontSize: 22, color: Colors.white, shadows: [
                   const Shadow(color: Colors.black26, offset: Offset(0, 2), blurRadius: 4),
                 ]),
-              ),
+              ))),
               const Spacer(),
               const SizedBox(width: 44),
             ],

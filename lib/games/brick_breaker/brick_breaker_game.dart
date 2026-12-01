@@ -841,7 +841,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
                   ),
                 ],
               ),
-              child: Row(
+              child: FittedBox(fit: BoxFit.scaleDown, child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -859,7 +859,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
                     ),
                   ),
                 ],
-              ),
+              )),
             ),
           ),
           const SizedBox(width: 8),

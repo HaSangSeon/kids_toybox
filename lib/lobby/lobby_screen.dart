@@ -1,4 +1,5 @@
 import '../games/fossil_dig/fossil_dig_game.dart';
+import '../games/snow_globe/snow_globe_game.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -884,6 +885,30 @@ class _LobbyScreenState extends State<LobbyScreen>
   // 모든 미니 게임이 100% 완전 무료로 제공됩니다.
   List<_GameData> _gameData() {
     return [
+      _GameData(
+        title: '마법 스노우볼',
+        emoji: '🔮',
+        customIcon: const Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            Text('🔮', style: TextStyle(fontSize: 40)),
+            Positioned(
+              right: -8,
+              top: -4,
+              child: Text('❄️', style: TextStyle(fontSize: 20)),
+            ),
+            Positioned(
+              left: -8,
+              bottom: -2,
+              child: Text('✨', style: TextStyle(fontSize: 18)),
+            ),
+          ],
+        ),
+        gradientColors: const [Color(0xFF64B5F6), Color(0xFF5C6BC0)],
+        isNew: true,
+        onTap: () { AudioManager.instance.playClick(); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SnowGlobeGame())); },
+      ),
       _GameData(
         title: '공룡 화석 발굴',
         emoji: '🦴',

@@ -527,7 +527,7 @@ class _TowerBuilderGameState extends State<TowerBuilderGame>
                 if (_started && !_isGameOver && _tower.length <= 4)
                   Container(
                     constraints: const BoxConstraints(maxWidth: 360, maxHeight: 600),
-margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+margin: const EdgeInsets.symmetric(vertical: 8),
 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.85),
@@ -586,11 +586,11 @@ padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               child: Icon(Icons.arrow_back_ios_new_rounded, color: Colors.orange.shade900, size: 20),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 8),
           // 고급스러운 3D 젤리 타이틀
-          Container(
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: Container(
             constraints: const BoxConstraints(maxWidth: 360, maxHeight: 600),
-margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+margin: const EdgeInsets.symmetric(vertical: 8),
 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
@@ -613,8 +613,8 @@ padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                 ),
               ],
             ),
-          ),
-          const Spacer(),
+          ))),
+          const SizedBox(width: 8),
           const SizedBox(width: 44),
         ],
       ),
@@ -641,7 +641,7 @@ padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
   Widget _jellyBadge(String text, Color color) {
     return Container(
       constraints: const BoxConstraints(maxWidth: 360, maxHeight: 600),
-margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+margin: const EdgeInsets.symmetric(vertical: 8),
 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.9),

@@ -1,3 +1,4 @@
+import '../../core/widgets/game_viewport.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -454,7 +455,7 @@ class _WhackAMoleGameState extends State<WhackAMoleGame>
   // ── 레벨 선택 화면 (아기자기하고 고급스러운 3D 디자인) ────────────────────────────────
   Widget _buildLevelSelect(BuildContext context) {
     return SafeArea(
-      child: Column(
+      child: GameViewport(minHeight: 720, child: Column(
         children: [
           // 뒤로가기
           Align(
@@ -579,7 +580,7 @@ class _WhackAMoleGameState extends State<WhackAMoleGame>
           ),
           const Spacer(),
         ],
-      ),
+      )),
     );
   }
 

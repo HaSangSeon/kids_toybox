@@ -207,7 +207,7 @@ class _BalloonPopGameState extends State<BalloonPopGame> with TickerProviderStat
                                       ),
                                     ],
                                   ),
-                                  child: Row(
+                                  child: FittedBox(fit: BoxFit.scaleDown, child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Text(
@@ -217,7 +217,7 @@ class _BalloonPopGameState extends State<BalloonPopGame> with TickerProviderStat
                                       const SizedBox(width: 4),
                                       const Icon(Icons.arrow_drop_down_circle_rounded, size: 18, color: Color(0xFFFF9F1C)),
                                     ],
-                                  ),
+                                  )),
                                 ),
                               );
                             },

@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:rive/rive.dart' hide LinearGradient, RadialGradient;
 import '../../core/audio/audio_manager.dart';
 import '../../core/theme/kids_theme.dart';
+import '../../core/widgets/boutique_game_chrome.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Egg Surprise Game — 톡톡 깜짝 알 깨기! (3~5세 톡톡 쉬운 놀이)
@@ -835,159 +836,57 @@ class _EggSurpriseGameState extends State<EggSurpriseGame>
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: () {
-              AudioManager.instance.playClick();
-              Navigator.of(context).pop();
-            },
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.96),
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFFFE082), width: 2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x18000000),
-                    offset: Offset(0, 4),
-                    blurRadius: 10,
-                  ),
-                ],
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: Color(0xFFFF5252),
-                  size: 18,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.96),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFFFFE082), width: 2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x148D6E63),
-                    offset: Offset(0, 3),
-                    blurRadius: 8,
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text('🥚', style: TextStyle(fontSize: 17)),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      '톡톡 깜짝 알 깨기',
-                      style: GoogleFonts.jua(
-                        fontSize: 17,
-                        color: const Color(0xFF4E342E),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF8E1),
-                      borderRadius: BorderRadius.circular(10),
-                      border:
-                          Border.all(color: const Color(0xFFFFB74D), width: 1.2),
-                    ),
-                    child: Text(
-                      '도감 ${_discoveredIds.length}/${_hatchlings.length}',
-                      style: GoogleFonts.jua(
-                        fontSize: 11.5,
-                        color: const Color(0xFFE65100),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFFFB74D), Color(0xFFFF8F00)],
-              ),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white, width: 2),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('⭐', style: TextStyle(fontSize: 14)),
-                const SizedBox(width: 4),
-                Text(
-                  '$_totalStars',
-                  style: GoogleFonts.jua(
-                    fontSize: 14,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return BoutiqueTopBar(
+      title: '톡톡 알 깨기',
+      emoji: '🥚',
+      accentColor: const Color(0xFFE68A2E),
+      titleColor: BoutiquePalette.cocoa,
+      onBack: () => Navigator.of(context).pop(),
+      trailing: [
+        BoutiqueStatPill(
+          label: '도감 ${_discoveredIds.length}/${_hatchlings.length}',
+          bgColor: const Color(0xFFFFFBF0),
+          textColor: const Color(0xFF9C5A00),
+          borderColor: const Color(0xFFFFD54F),
+        ),
+        BoutiqueStatPill(
+          emoji: '⭐',
+          label: '$_totalStars',
+          bgColor: const Color(0xFFFFF3E0),
+          textColor: const Color(0xFFD84315),
+          borderColor: const Color(0xFFFFB74D),
+        ),
+      ],
     );
   }
 
   Widget _buildMascotBar() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+    return BoutiqueSubStrip(
+      accentColor: const Color(0xFFFFCC80),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       child: Row(
         children: [
           GestureDetector(
             onTap: () {
               if (_isHatched) {
-                AudioManager.instance
-                    .playEggHatchComplete(_currentHatchling.id);
+                AudioManager.instance.playEggHatchComplete(_currentHatchling.id);
               } else {
                 AudioManager.instance.playVoice('audio/voice_egg_intro.wav');
               }
             },
             child: Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF3E0),
+              width: 34,
+              height: 34,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFFF3E0),
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2.5),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.amber.withValues(alpha: 0.35),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
               ),
               child: ClipOval(
                 child: RiveAnimation.asset(
                   'assets/rive/dog.riv',
                   artboard: 'Shiba',
                   animations: [
-                    _isShibaCelebrating ? 'WinEndState' : 'Anim_shiba'
+                    _isShibaCelebrating ? 'WinEndState' : 'Anim_shiba',
                   ],
                   fit: BoxFit.cover,
                 ),
@@ -996,48 +895,24 @@ class _EggSurpriseGameState extends State<EggSurpriseGame>
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.95),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFFFFD54F), width: 1.8),
+            child: Text(
+              _shibaSpeech,
+              style: GoogleFonts.jua(
+                fontSize: 12.5,
+                color: BoutiquePalette.cocoa,
               ),
-              child: Text(
-                _shibaSpeech,
-                style: GoogleFonts.jua(
-                  fontSize: 13,
-                  color: const Color(0xFF4E342E),
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 6),
-          GestureDetector(
+          BoutiqueSoftChip(
+            emoji: '🥚',
+            label: '다음 알',
+            selected: false,
+            activeColor: const Color(0xFF0288D1),
+            inactiveBg: const Color(0xFFEFF8FF),
             onTap: () => _selectNextEgg(),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF4FC3F7), Color(0xFF0288D1)],
-                ),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('🥚', style: TextStyle(fontSize: 13)),
-                  const SizedBox(width: 4),
-                  Text(
-                    '다음 알',
-                    style: GoogleFonts.jua(fontSize: 12.5, color: Colors.white),
-                  ),
-                ],
-              ),
-            ),
           ),
         ],
       ),
@@ -1058,17 +933,15 @@ class _EggSurpriseGameState extends State<EggSurpriseGame>
             Color(0xFFFFF6E5),
           ],
         ),
-        borderRadius: BorderRadius.circular(36),
-        border: Border.all(color: const Color(0xFFFFCA28), width: 4.5),
+        borderRadius: BorderRadius.circular(32),
+        border: Border.all(
+          color: const Color(0xFFFFD54F).withValues(alpha: 0.65),
+          width: 2.2,
+        ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0xFFD49A35),
-            offset: Offset(0, 6),
-            blurRadius: 0,
-          ),
-          BoxShadow(
-            color: Color(0x245D4037),
-            offset: Offset(0, 14),
+            color: Color(0x1C5D4037),
+            offset: Offset(0, 10),
             blurRadius: 22,
           ),
         ],
@@ -1265,8 +1138,10 @@ class _EggSurpriseGameState extends State<EggSurpriseGame>
 
           // 하단 액션 버튼 영역
           if (!_isHatched)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+ alignment: WrapAlignment.spaceEvenly,
+ crossAxisAlignment: WrapCrossAlignment.center,
+ spacing: 6, runSpacing: 8,
               children: [
                 Builder(
                   builder: (btnCtx) {
@@ -1863,102 +1738,78 @@ class _EggSurpriseGameState extends State<EggSurpriseGame>
   }
 
   Widget _buildCollectionCarousel() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 14),
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: const Color(0xFFFFD54F), width: 3),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1F795548),
-            offset: Offset(0, 6),
-            blurRadius: 12,
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '🐣 알록달록 알 도감 (알을 골라 깨우고 쓰다듬어 보세요!)',
-            style: GoogleFonts.jua(
-              fontSize: 12,
-              color: const Color(0xFF6D4C41),
-            ),
-          ),
-          const SizedBox(height: 6),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: List.generate(_hatchlings.length, (idx) {
-                final h = _hatchlings[idx];
-                final isSelected = idx == _currentIndex;
-                final isDiscovered = _discoveredIds.contains(h.id);
-                final isMaxLoved = _maxLovedIds.contains(h.id);
+    return BoutiqueBottomDock(
+      accentColor: const Color(0xFFFFCA28),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        child: Row(
+          children: List.generate(_hatchlings.length, (idx) {
+            final h = _hatchlings[idx];
+            final isSelected = idx == _currentIndex;
+            final isDiscovered = _discoveredIds.contains(h.id);
+            final isMaxLoved = _maxLovedIds.contains(h.id);
 
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  child: GestureDetector(
-                    onTap: () => _selectNextEgg(targetIndex: idx),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? h.eggBaseColor
-                            : (isMaxLoved
-                                ? const Color(0xFFFFF8E1)
-                                : (isDiscovered
-                                    ? h.eggLightColor.withValues(alpha: 0.6)
-                                    : const Color(0xFFF5F5F5))),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: isSelected
-                              ? Colors.white
-                              : (isMaxLoved
-                                  ? const Color(0xFFFFB300)
-                                  : (isDiscovered
-                                      ? h.eggBaseColor
-                                      : Colors.grey.shade300)),
-                          width: (isSelected || isMaxLoved) ? 2.5 : 1.5,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isMaxLoved)
-                            const Padding(
-                              padding: EdgeInsets.only(right: 2),
-                              child:
-                                  Text('👑', style: TextStyle(fontSize: 13)),
-                            ),
-                          Text(
-                            isDiscovered ? h.emoji : '🥚',
-                            style: const TextStyle(fontSize: 20),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            isDiscovered ? h.name : '깜짝 알 ${idx + 1}',
-                            style: GoogleFonts.jua(
-                              fontSize: 12,
-                              color: isSelected
-                                  ? Colors.white
-                                  : const Color(0xFF4E342E),
-                            ),
-                          ),
-                        ],
-                      ),
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: GestureDetector(
+                onTap: () => _selectNextEgg(targetIndex: idx),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? h.eggBaseColor
+                        : (isMaxLoved
+                            ? const Color(0xFFFFF8E1)
+                            : (isDiscovered
+                                ? h.eggLightColor.withValues(alpha: 0.55)
+                                : const Color(0xFFF7F5F2))),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isSelected
+                          ? h.eggBaseColor
+                          : (isMaxLoved
+                              ? const Color(0xFFFFB74D)
+                              : (isDiscovered
+                                  ? h.eggBaseColor.withValues(alpha: 0.45)
+                                  : const Color(0xFFE6E1DA))),
+                      width: 1.4,
                     ),
                   ),
-                );
-              }),
-            ),
-          ),
-        ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isMaxLoved)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 2),
+                          child: Text('👑', style: TextStyle(fontSize: 12)),
+                        ),
+                      Text(
+                        isDiscovered ? h.emoji : '🥚',
+                        style: const TextStyle(fontSize: 18),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isDiscovered ? h.name : '알 ${idx + 1}',
+                        style: GoogleFonts.jua(
+                          fontSize: 11.5,
+                          color: isSelected
+                              ? Colors.white
+                              : BoutiquePalette.cocoa,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
       ),
     );
   }
